@@ -167,9 +167,14 @@ catalog, so fill it as described below.
 
 The runner applies the files of `backend/migrations/` in version order, each
 in one transaction, under the same advisory lock id the Kotlin backend took, and
-skips what `schema_migrations` already lists. A rewritten migration file
-(allowed while the product has no production data) is not detected: drop the
-database and migrate from scratch.
+skips what `schema_migrations` already lists. It records each file's name and
+SHA-256 checksum, and refuses to start (before applying anything) when two
+files share a version, or when an applied version's name or checksum differs
+from its file. That catches two branches that both took the next version: give
+the later one the next free version. A rewritten migration file (allowed while
+the product has no production data) fails the same way: drop the database and
+migrate from scratch. An applied version without a file (applied on another
+branch) is not an error.
 
 ## Local configuration file
 
