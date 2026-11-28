@@ -17,6 +17,7 @@ export interface Tables {
   schema_migrations: {
     version: number
     name: string
+    checksum: string
     applied_at: Date
   }
 }
