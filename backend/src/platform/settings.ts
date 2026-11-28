@@ -139,6 +139,14 @@ const schema = z
     if (lastPathSegment(env.MOLLIE_WEBHOOK_URL) !== env.MOLLIE_WEBHOOK_SECRET) {
       issue('MOLLIE_WEBHOOK_URL', 'must end in the webhook secret')
     }
+    // Mollie stores the webhook URL on each payment, so a live shop pointing at another host (a
+    // developer's ngrok tunnel) loses every payment callback without any error on its side.
+    if (
+      mollieModeOf(env.MOLLIE_API_KEY) === 'live' &&
+      hostOf(env.MOLLIE_WEBHOOK_URL) !== hostOf(env.FRONTEND_BASE_URL)
+    ) {
+      issue('MOLLIE_WEBHOOK_URL', 'must use the host of FRONTEND_BASE_URL with a live Mollie key')
+    }
   })
 
 /**
@@ -358,6 +366,14 @@ export function logStartupConfig(settings: Settings, log: Pick<Logger, 'info' | 
   log.info(startupConfigSummary(settings), 'Startup configuration')
   for (const warning of productionConfigWarnings(settings)) {
     log.warn(warning)
+  }
+}
+
+function hostOf(url: string): string | null {
+  try {
+    return new URL(url).host
+  } catch {
+    return null
   }
 }
 

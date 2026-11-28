@@ -250,7 +250,7 @@ PORT=9090 bun run dev
 | `PRODUCTION_SPOD_WEBHOOK_SECRET` | unset | the secret needs 32 characters; set, it requires `OPERATIONS_ALERT_EMAIL` |
 | `OPERATIONS_ALERT_EMAIL` | unset | where the operations alert and the SPOD ops alert go, several addresses separated by commas (one mail each); unset, the findings are only logged |
 | `GENERATOR_DUMMY_MODE`, `GENERATOR_API_KEY` | `false`, unset | not in dummy mode, the key is required |
-| `MOLLIE_API_KEY`, `MOLLIE_WEBHOOK_URL`, `MOLLIE_WEBHOOK_SECRET` | required | the webhook URL must be HTTPS and end in the secret (16 characters or more) |
+| `MOLLIE_API_KEY`, `MOLLIE_WEBHOOK_URL`, `MOLLIE_WEBHOOK_SECRET` | required | the webhook URL must be HTTPS and end in the secret (16 characters or more); with a `live_` key it must be on the host of `FRONTEND_BASE_URL` |
 | `RATE_LIMIT_TRUST_FORWARDED_FOR` | `false` | see [Rate limiting](../conventions/rate-limiting.md) |
 | `IMAGE_PUBLIC_ROOT`, `IMAGE_PRIVATE_ROOT`, `IMAGE_CACHE_ROOT` | `./data/images/{public,private,cache}` | three non-overlapping directories |
 
