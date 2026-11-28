@@ -139,6 +139,16 @@ describe('loadSettings', () => {
     expect(failure({ ...development, MOLLIE_WEBHOOK_SECRET: 'another-webhook-secret' })).toContain(
       'MOLLIE_WEBHOOK_URL must end in the webhook secret',
     )
+    const live = {
+      ...development,
+      FRONTEND_BASE_URL: 'https://shop.example.com',
+      MOLLIE_API_KEY: 'live_placeholder',
+    }
+    expect(failure(live)).toContain(
+      'MOLLIE_WEBHOOK_URL must use the host of FRONTEND_BASE_URL with a live Mollie key',
+    )
+    const ownHost = 'https://shop.example.com/api/payments/webhook/development-webhook-secret'
+    expect(loadSettings({ ...live, MOLLIE_WEBHOOK_URL: ownHost }).mollie.webhookUrl).toBe(ownHost)
     expect(
       failure({
         ...development,
@@ -222,6 +232,7 @@ describe('startup config summary and warnings', () => {
     GENERATOR_API_KEY: 'fal-secret-key',
     RATE_LIMIT_TRUST_FORWARDED_FOR: 'true',
     MOLLIE_API_KEY: 'live_mollie-secret',
+    MOLLIE_WEBHOOK_URL: 'https://voenix.shop/api/payments/webhook/development-webhook-secret',
   }
 
   test('builds a secret-free summary and classifies the Mollie key prefix', () => {
