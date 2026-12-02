@@ -813,24 +813,6 @@
     "image": "Größentabelle",
     "size": "Größe"
   },
-  "pwaUpdate": {
-    "title": "Update verfügbar",
-    "description": "Eine neue Version ist bereit.",
-    "updateButton": "Jetzt aktualisieren",
-    "dismiss": "Später"
-  },
-  "pwaInstall": {
-    "installButton": "App installieren",
-    "ios": {
-      "step1": "Tippe auf das Teilen-Symbol",
-      "step2": "Wähle „Zum Home-Bildschirm“",
-      "step3": "Tippe auf „Hinzufügen“"
-    },
-    "browser": {
-      "step1": "Öffne das Browser-Menü",
-      "step2": "Wähle „App installieren“ oder „Zum Startbildschirm hinzufügen“"
-    }
-  },
   "cart": {
     "title": "Warenkorb",
     "itemCount": "{count} Artikel | {count} Artikel",

@@ -813,24 +813,6 @@
     "image": "Size chart",
     "size": "Size"
   },
-  "pwaUpdate": {
-    "title": "Update available",
-    "description": "A new version is ready.",
-    "updateButton": "Update now",
-    "dismiss": "Later"
-  },
-  "pwaInstall": {
-    "installButton": "Install app",
-    "ios": {
-      "step1": "Tap the Share button",
-      "step2": "Select \"Add to Home Screen\"",
-      "step3": "Tap \"Add\""
-    },
-    "browser": {
-      "step1": "Open the browser menu",
-      "step2": "Choose \"Install app\" or \"Add to Home screen\""
-    }
-  },
   "cart": {
     "title": "Shopping Cart",
     "itemCount": "{count} item | {count} items",

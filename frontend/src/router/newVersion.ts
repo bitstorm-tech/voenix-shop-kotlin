@@ -1,8 +1,4 @@
 import type { Router } from 'vue-router'
-import { usePwaUpdateStore } from '@/stores/shared/pwaUpdate'
-import { useEditorStore } from '@/stores/shop/editor'
-import { useImageGenerationStore } from '@/stores/shop/imageGeneration'
-import { useWizardStore } from '@/stores/shop/wizard'
 
 /** How browsers and Vite word a lazy chunk that could not be loaded. */
 const CHUNK_LOAD_ERROR =
@@ -11,36 +7,43 @@ const CHUNK_LOAD_ERROR =
 /** A page younger than this did not outlive a deployment: its missing chunk is a broken build. */
 const STALE_PAGE_AGE_MS = 10_000
 
+/** Pages only staff open; their chunks are not worth a visitor's bandwidth. */
+const STAFF_PAGE = /^\/(admin|supplier)(\/|$)/
+
 /**
- * What a full page load destroys: the visitor's photo, the generated designs (each paid with a
- * Magic Coin), and the editor drafts exist only in memory until they are in the cart.
+ * Loads the chunk of every page a visitor can open, so the tab holds them in memory. What a full
+ * page load destroys (the photo, the generated designs, the editor drafts) lives in the same
+ * memory, and the way from the wizard to the editor crosses two chunks.
  */
-function hasUnsavedWork(): boolean {
-  return (
-    useWizardStore().hasUploadedImage ||
-    useImageGenerationStore().hasImages ||
-    useEditorStore().drafts.length > 0
-  )
+function loadVisitorPages(router: Router): void {
+  for (const route of router.getRoutes()) {
+    const page = route.components?.default
+    // A lazy page is its loader; every other page of this app is a component object.
+    if (typeof page !== 'function') continue
+    if (STAFF_PAGE.test(route.path)) continue
+    // A chunk that fails here is asked for again when its page is opened.
+    void (page as () => Promise<unknown>)().catch(() => undefined)
+  }
 }
 
 /**
- * Moves an open tab to a new build without taking the page away from its visitor. A deployment
- * replaces the content-hashed chunks, and a tab loaded before it still names the old ones.
+ * Keeps an open tab working across a deployment, which replaces the content-hashed chunks while
+ * the tab still names the old ones.
  *
- * - A tab behind the service worker keeps working: its chunks come from the precache of the build
- *   it loaded. The update the worker found waits (pwa.ts) and is applied here, after a route
- *   change that leaves no unsaved work behind. It reloads the page the visitor just opened.
- * - A tab without the worker (unsupported, or the deployment came before the precache was filled)
- *   fails to load the chunk of its next page. That page is then loaded from the server instead,
- *   which is the only way forward, even with unsaved work.
- *
- * shortcut: activating the update reloads every open tab of the shop, also one with unsaved work
- * that another tab cannot see; ask the other tabs first once that is reported.
+ * - Once the page has loaded, the tab loads the chunks of all visitor pages. From then on it runs
+ *   the build it loaded until the visitor reloads it; nothing reloads it for them.
+ * - A chunk that is missing anyway (the deployment came within the first seconds, or the page is
+ *   a staff page) loads its page from the server instead, which is the only way forward, even
+ *   with unsaved work.
  */
 export function handleNewVersions(router: Router): void {
-  router.afterEach((_to, _from, failure) => {
-    if (failure === undefined && !hasUnsavedWork()) usePwaUpdateStore().applyDeferredUpdate()
-  })
+  window.addEventListener(
+    'load',
+    () => {
+      loadVisitorPages(router)
+    },
+    { once: true },
+  )
   router.onError((error, to) => {
     if (!(error instanceof Error) || !CHUNK_LOAD_ERROR.test(error.message)) return
     // No reload loop: the fresh page of a reload is young, so its failure is not answered again.

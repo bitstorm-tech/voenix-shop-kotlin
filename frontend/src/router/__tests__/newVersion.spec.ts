@@ -1,9 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import { handleNewVersions } from '../newVersion'
-import { usePwaUpdateStore } from '@/stores/shared/pwaUpdate'
-import { useWizardStore } from '@/stores/shop/wizard'
 
 const Page = { render: () => null }
 
@@ -24,7 +21,6 @@ describe('handleNewVersions', () => {
   const assign = vi.fn()
 
   beforeEach(() => {
-    setActivePinia(createPinia())
     assign.mockReset()
     vi.stubGlobal('location', { ...window.location, assign })
   })
@@ -34,32 +30,28 @@ describe('handleNewVersions', () => {
     vi.restoreAllMocks()
   })
 
-  it('applies a deferred update after a route change with nothing to lose', async () => {
-    const update = vi.fn()
-    const router = routerWith(() => Promise.resolve(Page))
-    await router.push('/')
-    usePwaUpdateStore().deferUpdate(update)
+  it('loads the chunks of the visitor pages once the page has loaded, not those of staff pages', () => {
+    const visitorPage = vi.fn(() => Promise.resolve(Page))
+    const goneChunk = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')))
+    const staffPage = vi.fn(() => Promise.resolve(Page))
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: Page },
+        { path: '/editor', component: visitorPage },
+        { path: '/cart', component: goneChunk },
+        { path: '/admin', component: Page, children: [{ path: 'orders', component: staffPage }] },
+        { path: '/supplier', component: staffPage },
+      ],
+    })
+    handleNewVersions(router)
+    expect(visitorPage).not.toHaveBeenCalled()
 
-    await router.push('/faq')
+    window.dispatchEvent(new Event('load'))
 
-    expect(update).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps the update waiting while the visitor has unsaved work', async () => {
-    const update = vi.fn()
-    const router = routerWith(() => Promise.resolve(Page))
-    await router.push('/')
-    usePwaUpdateStore().deferUpdate(update)
-    vi.stubGlobal('URL', { createObjectURL: () => 'blob:photo', revokeObjectURL: () => undefined })
-    const wizard = useWizardStore()
-    wizard.setImage(new File(['photo'], 'photo.png', { type: 'image/png' }))
-
-    await router.push('/faq')
-    expect(update).not.toHaveBeenCalled()
-
-    wizard.resetWizard()
-    await router.push('/')
-    expect(update).toHaveBeenCalledTimes(1)
+    expect(visitorPage).toHaveBeenCalledTimes(1)
+    expect(goneChunk).toHaveBeenCalledTimes(1)
+    expect(staffPage).not.toHaveBeenCalled()
   })
 
   it('loads a page from the server when its chunk is gone, but only on a stale page', async () => {

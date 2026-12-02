@@ -3,9 +3,7 @@ import { computed, shallowRef, watch } from 'vue'
 import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import {
-  ArrowUpFromLine,
   ChevronDown,
-  Download,
   Globe,
   LogIn,
   LogOut,
@@ -13,7 +11,6 @@ import {
   Monitor,
   Moon,
   Package,
-  Plus,
   Shield,
   Sun,
   Truck,
@@ -28,7 +25,6 @@ import {
   SheetTrigger,
 } from '@/components/ui/sheet'
 import { useAuthStore } from '@/stores/shared/auth'
-import { usePwaInstallStore } from '@/stores/shared/pwaInstall'
 import { useLocaleStore } from '@/stores/shared/locale'
 import { useThemeStore, type Theme } from '@/stores/shared/theme'
 import { useArticleCategoriesStore } from '@/stores/shop/articleCategories'
@@ -37,15 +33,12 @@ const { t, locale } = useI18n()
 const authStore = useAuthStore()
 const localeStore = useLocaleStore()
 const themeStore = useThemeStore()
-const pwaStore = usePwaInstallStore()
 const categoriesStore = useArticleCategoriesStore()
 const router = useRouter()
 
 const isOpen = shallowRef(false)
 const expandedCategoryId = shallowRef<number | null>(null)
-const installInstructions = shallowRef<'ios' | 'browser' | null>(null)
 
-const showInstallInstructions = computed(() => installInstructions.value !== null)
 const menuCategories = computed(() => categoriesStore.categories)
 
 function categoryRoute(categoryId: number): RouteLocationRaw {
@@ -85,7 +78,6 @@ function closeMenu() {
 watch(isOpen, (open) => {
   if (!open) {
     expandedCategoryId.value = null
-    installInstructions.value = null
   }
 })
 
@@ -98,24 +90,6 @@ function handleLogout() {
   authStore.logout()
   router.push('/')
   closeMenu()
-}
-
-function showManualInstallInstructions() {
-  installInstructions.value = pwaStore.isIos ? 'ios' : 'browser'
-}
-
-async function handleInstall() {
-  if (pwaStore.hasNativePrompt) {
-    const result = await pwaStore.installApp()
-    if (result === 'accepted') {
-      closeMenu()
-    } else if (result === 'unavailable') {
-      showManualInstallInstructions()
-    }
-    return
-  }
-
-  showManualInstallInstructions()
 }
 
 function switchLanguage(code: string) {
@@ -299,75 +273,6 @@ const activeThemeIcon = computed(
 
         <!-- Utilities Section -->
         <div class="space-y-3">
-          <!-- Install App -->
-          <Button
-            v-if="pwaStore.canInstall"
-            type="button"
-            variant="ghost"
-            class="flex w-full justify-start items-center gap-3 rounded-md px-3 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground disabled:cursor-not-allowed disabled:opacity-60"
-            :aria-busy="pwaStore.installing"
-            :aria-controls="showInstallInstructions ? 'pwa-install-instructions' : undefined"
-            :aria-expanded="showInstallInstructions"
-            :disabled="pwaStore.installing"
-            @click="handleInstall"
-          >
-            <Download class="size-4" />
-            {{ t('pwaInstall.installButton') }}
-          </Button>
-
-          <div
-            v-if="showInstallInstructions"
-            id="pwa-install-instructions"
-            aria-live="polite"
-            class="ml-3 border-l border-border/70 pl-4 text-sm text-muted-foreground"
-          >
-            <ol v-if="installInstructions === 'ios'" class="space-y-2">
-              <li class="flex items-start gap-2.5">
-                <span
-                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
-                  >1</span
-                >
-                <span class="flex items-center gap-1.5">
-                  {{ t('pwaInstall.ios.step1') }}
-                  <ArrowUpFromLine class="size-4 text-primary" />
-                </span>
-              </li>
-              <li class="flex items-start gap-2.5">
-                <span
-                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
-                  >2</span
-                >
-                <span>{{ t('pwaInstall.ios.step2') }}</span>
-              </li>
-              <li class="flex items-start gap-2.5">
-                <span
-                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
-                  >3</span
-                >
-                <span class="flex items-center gap-1.5">
-                  {{ t('pwaInstall.ios.step3') }}
-                  <Plus class="size-4 text-primary" />
-                </span>
-              </li>
-            </ol>
-            <ol v-else class="space-y-2">
-              <li class="flex items-start gap-2.5">
-                <span
-                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
-                  >1</span
-                >
-                <span>{{ t('pwaInstall.browser.step1') }}</span>
-              </li>
-              <li class="flex items-start gap-2.5">
-                <span
-                  class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-foreground"
-                  >2</span
-                >
-                <span>{{ t('pwaInstall.browser.step2') }}</span>
-              </li>
-            </ol>
-          </div>
-
           <!-- Language Switcher -->
           <div class="px-3">
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
