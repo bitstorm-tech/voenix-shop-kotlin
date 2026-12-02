@@ -34,8 +34,8 @@ const mugDetails = z.strictObject({
   printTemplateHeightMm: measurement('PrintTemplateHeightMm'),
   fillingQuantity: optionalText('FillingQuantity', 255),
   dishwasherSafe: z.boolean().default(false),
-  documentFormatWidthMm: optionalMeasurement('DocumentFormatWidthMm'),
-  documentFormatHeightMm: optionalMeasurement('DocumentFormatHeightMm'),
+  documentFormatWidthMm: measurement('DocumentFormatWidthMm'),
+  documentFormatHeightMm: measurement('DocumentFormatHeightMm'),
   documentFormatMarginBottomMm: optionalMeasurement('DocumentFormatMarginBottomMm'),
 })
 

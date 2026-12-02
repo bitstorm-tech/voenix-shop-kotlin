@@ -165,8 +165,8 @@ const completeMugDetails = {
   printTemplateHeightMm: 90,
   fillingQuantity: '300 ml',
   dishwasherSafe: true,
-  documentFormatWidthMm: null,
-  documentFormatHeightMm: null,
+  documentFormatWidthMm: 210,
+  documentFormatHeightMm: 100,
   documentFormatMarginBottomMm: null,
 }
 
@@ -595,6 +595,8 @@ describe('MugArticleEditView', () => {
     expect(mocks.updateArticle).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('An active article requires a category.')
     expect(wrapper.text()).toContain('Height must be a positive whole number.')
+    expect(wrapper.text()).toContain('Document format width must be a positive whole number.')
+    expect(wrapper.text()).toContain('Document format height must be a positive whole number.')
   })
 
   it('refuses to save an active mug without a price', async () => {

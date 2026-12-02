@@ -58,6 +58,8 @@ const createMug = async (
       diameterMm: 82,
       printTemplateWidthMm: 200,
       printTemplateHeightMm: 90,
+      documentFormatWidthMm: 210,
+      documentFormatHeightMm: 100,
     },
     mugVariants: [
       {
@@ -172,8 +174,8 @@ describe('the storefront documents', () => {
         printTemplateHeightMm: 90,
         fillingQuantity: null,
         dishwasherSafe: false,
-        documentFormatWidthMm: null,
-        documentFormatHeightMm: null,
+        documentFormatWidthMm: 210,
+        documentFormatHeightMm: 100,
         documentFormatMarginBottomMm: null,
       },
       variants: [

@@ -21,8 +21,8 @@ export interface AdminArticleMugDetailsDto {
   printTemplateHeightMm: number
   fillingQuantity: string | null
   dishwasherSafe: boolean
-  documentFormatWidthMm: number | null
-  documentFormatHeightMm: number | null
+  documentFormatWidthMm: number
+  documentFormatHeightMm: number
   documentFormatMarginBottomMm: number | null
 }
 
@@ -67,8 +67,8 @@ export interface AdminArticleMugDetailsRequest {
   printTemplateHeightMm: number
   fillingQuantity?: string | null
   dishwasherSafe: boolean
-  documentFormatWidthMm?: number | null
-  documentFormatHeightMm?: number | null
+  documentFormatWidthMm: number
+  documentFormatHeightMm: number
   documentFormatMarginBottomMm?: number | null
 }
 

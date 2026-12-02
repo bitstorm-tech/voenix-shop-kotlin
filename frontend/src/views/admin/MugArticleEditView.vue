@@ -398,6 +398,8 @@ function validate(): boolean {
       ['diameterMm', details.diameterMm, 'Diameter'],
       ['printTemplateWidthMm', details.printTemplateWidthMm, 'Print template width'],
       ['printTemplateHeightMm', details.printTemplateHeightMm, 'Print template height'],
+      ['documentFormatWidthMm', details.documentFormatWidthMm, 'Document format width'],
+      ['documentFormatHeightMm', details.documentFormatHeightMm, 'Document format height'],
     ] as const
 
     for (const [field, value, label] of requiredFields) {
@@ -406,20 +408,10 @@ function validate(): boolean {
       }
     }
 
-    const optionalFields = [
-      ['documentFormatWidthMm', details.documentFormatWidthMm, 'Document format width'],
-      ['documentFormatHeightMm', details.documentFormatHeightMm, 'Document format height'],
-      [
-        'documentFormatMarginBottomMm',
-        details.documentFormatMarginBottomMm,
-        'Document format margin bottom',
-      ],
-    ] as const
-
-    for (const [field, value, label] of optionalFields) {
-      if (String(value).trim() !== '' && parseRequiredPositiveInt(value) === null) {
-        fieldErrors[field] = `${label} must be a positive whole number.`
-      }
+    const margin = details.documentFormatMarginBottomMm
+    if (String(margin).trim() !== '' && parseRequiredPositiveInt(margin) === null) {
+      fieldErrors.documentFormatMarginBottomMm =
+        'Document format margin bottom must be a positive whole number.'
     }
   }
 
@@ -458,8 +450,8 @@ function buildPayload(): SaveAdminMugArticleRequest {
           printTemplateHeightMm: Number(details.printTemplateHeightMm),
           fillingQuantity: optionalText(details.fillingQuantity),
           dishwasherSafe: details.dishwasherSafe,
-          documentFormatWidthMm: optionalInt(details.documentFormatWidthMm),
-          documentFormatHeightMm: optionalInt(details.documentFormatHeightMm),
+          documentFormatWidthMm: Number(details.documentFormatWidthMm),
+          documentFormatHeightMm: Number(details.documentFormatHeightMm),
           documentFormatMarginBottomMm: optionalInt(details.documentFormatMarginBottomMm),
         }
       : null,
@@ -806,9 +798,7 @@ function removeVariant(variant: EditorVariant) {
             </div>
 
             <fieldset class="space-y-4 border-t border-border pt-5">
-              <legend class="text-base font-semibold text-foreground">
-                Document format (optional)
-              </legend>
+              <legend class="text-base font-semibold text-foreground">Document format</legend>
               <div class="grid gap-4 md:grid-cols-3">
                 <FormField
                   label="Width (mm)"
@@ -841,7 +831,7 @@ function removeVariant(variant: EditorVariant) {
                   />
                 </FormField>
                 <FormField
-                  label="Margin bottom (mm)"
+                  label="Margin bottom (mm, optional)"
                   for="article-document-margin-bottom"
                   :error="fieldErrors.documentFormatMarginBottomMm"
                 >

@@ -43,6 +43,8 @@ const details = {
   printTemplateWidthMm: 200,
   printTemplateHeightMm: 90,
   dishwasherSafe: true,
+  documentFormatWidthMm: 210,
+  documentFormatHeightMm: 100,
 }
 const mugBody = (overrides: Record<string, unknown> = {}) => ({
   name: 'Classic mug',
@@ -86,7 +88,7 @@ describe('POST /api/admin/articles/mugs', () => {
       position: 1,
       name: 'Classic mug',
       printAspectRatio: '16:9',
-      mugDetails: { ...details, fillingQuantity: null, documentFormatWidthMm: null },
+      mugDetails: { ...details, fillingQuantity: null, documentFormatMarginBottomMm: null },
       supplierArticleName: null,
     })
     expect(mug.mugVariants).toHaveLength(1)

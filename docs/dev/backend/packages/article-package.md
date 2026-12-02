@@ -731,7 +731,7 @@ Decisions (2026-11-27, Joe):
 | `supplierArticleName`, `supplierArticleNumber` | optional, at most 255 |
 | `categoryId`, `subcategoryId`, `supplierId` | optional, positive; `SubcategoryId requires CategoryId` |
 | `printAspectRatio` (mug) | optional, trimmed, `16:9` when absent; `PrintAspectRatio must be one of 16:9, 1:1` |
-| `mugDetails.*Mm` | `HeightMm must be greater than zero` (an omitted one is `0` and fails); the document-format ones only when present |
+| `mugDetails.*Mm` | `HeightMm must be greater than zero` (an omitted one is `0` and fails); the bottom margin only when present (document-format width and height are required since V48) |
 | `mugVariants[i]` | `name`, `insideColorCode`, `outsideColorCode` required, at most 255; `id` positive |
 | `mugVariants` | `Exactly one variant must be marked as default`, `Variant ids must be unique` |
 | `active` (mug) | defaults to `false`; when `true`: complete mug details, an active variant, a category |
