@@ -9,7 +9,6 @@ import { cn } from '@/lib/utils'
 const props = withDefaults(
   defineProps<{
     accept?: string
-    capture?: boolean | 'user' | 'environment'
     buttonTestId?: string
     class?: HTMLAttributes['class']
     defaultValue?: File[]
@@ -84,7 +83,6 @@ defineExpose({
     <input
       ref="input"
       :accept="accept"
-      :capture="capture"
       class="sr-only"
       :data-testid="inputTestId"
       :disabled="disabled"
