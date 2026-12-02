@@ -6,11 +6,13 @@ import { useImageGenerationStore } from '@/stores/shop/imageGeneration'
  * The generator route answers its refusals without a machine-readable code (decision 3 of issue
  * #84), so the HTTP status is the discriminator: `429` is the per-IP rate limit (with a
  * `Retry-After` wait), `413` the application-wide request-size bound, and `400` a refusal the
- * generator itself decided — reported as a field error on the part it blames.
+ * generator itself decided — reported as a field error on the part it blames. `503` is a generation
+ * the backend ended because it was shutting down for a deployment; the Magic Coin was refunded.
  */
 export const RATE_LIMIT_STATUS = 429
 export const PAYLOAD_TOO_LARGE_STATUS = 413
 export const VALIDATION_FAILED_STATUS = 400
+export const INTERRUPTED_STATUS = 503
 
 /** The part the image is sent under, and therefore the key a refused image is reported on. */
 const IMAGE_FIELD = 'image'
@@ -39,6 +41,10 @@ export function useGenerationErrorMessage(): ComputedRef<string> {
       imageGeneration.errorFieldErrors[IMAGE_FIELD] !== undefined
     ) {
       return t('configurator.steps.generate.imageRejected')
+    }
+
+    if (imageGeneration.errorStatus === INTERRUPTED_STATUS) {
+      return t('configurator.steps.generate.interrupted')
     }
 
     if (imageGeneration.errorStatus !== RATE_LIMIT_STATUS) {

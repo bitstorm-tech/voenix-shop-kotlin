@@ -60,6 +60,13 @@ describe('useGenerationErrorMessage', () => {
     expect(message.value).toBe(en.configurator.steps.generate.errorMessage)
   })
 
+  it('names the deployment behind a 503', () => {
+    const message = mountMessage()
+    useImageGenerationStore().errorStatus = 503
+
+    expect(message.value).toBe(en.configurator.steps.generate.interrupted)
+  })
+
   it('keeps the waiting copy of a 429', () => {
     const message = mountMessage()
     const store = useImageGenerationStore()

@@ -374,8 +374,13 @@ describe('auth store', () => {
       await store.fetchCurrentUser()
       expect(store.user?.id).toBe(1)
 
+      // A read is repeated for 15 seconds before a failed connection reaches the store.
       nextMeResponse = () => Promise.reject(new TypeError('Failed to fetch'))
-      await store.fetchCurrentUser()
+      vi.useFakeTimers()
+      const unreachable = store.fetchCurrentUser()
+      await vi.advanceTimersByTimeAsync(15_000)
+      await unreachable
+      vi.useRealTimers()
       expect(store.user?.id).toBe(1)
 
       nextMeResponse = () => apiErrorResponse(401, 'Authentication required')

@@ -20,6 +20,8 @@ export type GenerationOutcome =
   | { kind: 'promptUnavailable' }
   /** The image provider did not deliver an image. */
   | { kind: 'upstreamFailure' }
+  /** The process is shutting down (a deployment) and ended the provider call; the coin is back. */
+  | { kind: 'interrupted' }
 
 export type GeneratorService = ReturnType<typeof createGeneratorService>
 
@@ -29,19 +31,22 @@ export type GeneratorService = ReturnType<typeof createGeneratorService>
  * call — refunding the coin if the provider fails or throws. A visitor without coins is told so
  * before anything is looked up; an unknown article or prompt spends nothing; concurrent requests
  * with one coin left can never trigger multiple paid provider calls; and nobody pays for an image
- * the provider never delivered.
+ * the provider never delivered. That includes a shutdown: `shutdown` ends the provider call, so the
+ * refund runs before the process exits instead of the coin vanishing with it.
  */
 export function createGeneratorService({
   coins,
   articleCatalog,
   promptCatalog,
   generateImage,
+  shutdown,
   logger,
 }: {
   coins: MagicCoins
   articleCatalog: Pick<ArticleCatalog, 'printFormats'>
   promptCatalog: Pick<PromptCatalog, 'composedText'>
   generateImage: ImageGenerator
+  shutdown: AbortSignal
   logger: Logger
 }) {
   const refund = async (owner: MagicCoinsOwner) => {
@@ -75,7 +80,7 @@ export function createGeneratorService({
       }
       if (generated === null) {
         await refund(owner)
-        return { kind: 'upstreamFailure' }
+        return { kind: shutdown.aborted ? 'interrupted' : 'upstreamFailure' }
       }
       return { kind: 'generated', image: generated }
     },

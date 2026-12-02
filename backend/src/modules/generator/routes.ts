@@ -116,6 +116,10 @@ export function generatorRoutes({
         return c.json(apiError('Prompt not found'), 404)
       case 'upstreamFailure':
         return c.json(apiError('Generator API error'), 502)
+      case 'interrupted':
+        // A deployment: the replacement answers within seconds, and the coin was refunded.
+        c.header('Retry-After', '30')
+        return c.json(apiError('The service is restarting'), 503)
       default:
         return assertNever(outcome)
     }

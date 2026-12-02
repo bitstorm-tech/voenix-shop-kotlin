@@ -104,6 +104,8 @@ if (err.status === 403) return 'confirm-email'
 // Neither carries a code, on purpose (decision 3 of issue #84).
 if (err.status === 413) return t('…imageTooLarge')
 if (err.status === 429) return waitMessage(err.retryAfterSeconds)
+// 503 is a generation the backend ended because a deployment shut it down.
+if (err.status === 503) return t('…interrupted')
 ```
 
 ```ts
@@ -175,6 +177,34 @@ changes there, `CSRF_ERROR_MESSAGE` has to change with it.
 
 Call `clearApiClientCache()` when the session identity changes (login, logout),
 so the next request mints a fresh token.
+
+## When the server is unreachable
+
+A deployment replaces the one server instance, and for about 13 seconds nothing
+answers ([Deployments](../backend/getting-started/deployments.md)). The client
+carries a request over that gap where it safely can:
+
+- **A read (`GET`) is repeated** after 1, 2, 4, and 8 seconds, so a page that
+  loads during a deployment loads slower instead of failing. The caller notices
+  nothing but the wait.
+- **A write is never repeated.** It may have arrived, and a second checkout is
+  worse than an error.
+- **"Unreachable" is a failed connection or the proxy's `502`–`504`.** A failed
+  connection is the `TypeError` of `fetch`. The proxy's answer is told from the
+  backend's own `502` (an upstream it depends on failed) by its body: it is not
+  the backend's JSON. A backend `502` is an answer and is thrown at once.
+- **An offline browser is not waiting for a deployment**, so nothing is repeated
+  while `navigator.onLine` is false.
+
+When a read gives up or a write fails this way, the listener registered with
+`onServerUnreachable` is called, at most once in ten seconds. `main.ts`
+registers a toast (`common.serverUnreachable`). The caller still gets its error:
+the `TypeError`, or an `ApiError` with the proxy's status. Nothing in a store
+has to change for this, and a store must not add a retry of its own.
+
+A test that leaves `fetch` unstubbed now waits for those repeats. Stub it, or
+reject with a plain `Error`, which is not a failed connection and is not
+repeated.
 
 ## Store conventions
 

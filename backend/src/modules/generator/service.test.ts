@@ -11,7 +11,7 @@ const database = testDatabase()
 const IMAGE = { bytes: new Uint8Array([1, 2, 3]), contentType: 'image/png' }
 
 /** The service on recording fakes: every step it takes lands in `calls`. */
-function harness(generateImage: ImageGenerator) {
+function harness(generateImage: ImageGenerator, shutdown = new AbortController().signal) {
   const calls: string[] = []
   const logged: string[] = []
   const service = createGeneratorService({
@@ -32,6 +32,7 @@ function harness(generateImage: ImageGenerator) {
       calls.push('generate')
       return generateImage(...args)
     },
+    shutdown,
     logger: pino({ level: 'trace' }, { write: (line: string) => logged.push(line) }),
   })
   return { service, calls, logged }

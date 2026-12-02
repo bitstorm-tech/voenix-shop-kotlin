@@ -134,9 +134,19 @@ const generator = createGeneratorModule({
   promptCatalog: prompts.promptCatalog,
   guestTokens: auth.guestTokens,
   rateLimit: limiter.middleware,
+  shutdown: shutdown.signal, // aborted by the composition root's interruptRequests()
 })
 app.route('/', generator.routes)
 ```
+
+`shutdown` exists because a generation waits up to four minutes for fal.ai and a
+deployment does not: the process has seconds between `SIGTERM` and its end. The
+coin is spent before the provider call and refunded only by the code that
+follows it, so a process that simply ended took the coin with it. The signal
+ends the provider call instead, the refund runs, and the visitor gets a `503`
+they can act on. Waiting for the generation was the alternative; it would hold
+every other visitor's shop down for as long as one image takes
+([Deployments](../getting-started/deployments.md)).
 
 The exported surface of `index.ts`:
 
@@ -182,6 +192,7 @@ the response as a `Blob`. The failures of the generation are:
 | `404` | the article the image would be printed on does not exist | `{"message": "Article not found", "errors": {}}` |
 | `429` | the client IP has used up its 20 generations of the hour; with a `Retry-After` header | `{"message": "Too many requests", "errors": {}}` (platform) |
 | `502` | fal.ai refused, answered without an image, answered unreadably or too large, was unreachable, or the result could not be downloaded | `{"message": "Generator API error", "errors": {}}` |
+| `503` | the process is shutting down for a deployment and ended the generation; the coin is refunded; with `Retry-After: 30` | `{"message": "The service is restarting", "errors": {}}` |
 | `500` | anything unexpected on our side, including a failing balance lookup | `{"message": "Internal server error", "errors": {}}` |
 
 The `code` on the `402` is a contract: the storefront reads it to open its own
@@ -209,7 +220,7 @@ to `service.ts`. The order is a product decision, not an implementation detail:
 3. **Look up the print format** with `articleCatalog.printFormats([articleId])`.
 4. **Load the prompt** with `promptCatalog.composedText(promptId)`.
 5. **Atomically spend one coin** with `coins.spend(owner)` (`INSERT ... ON CONFLICT DO NOTHING` + `UPDATE ... WHERE balance >= 1 RETURNING balance`). If that updates zero rows, immediately answer `insufficientCoins` without calling the provider.
-6. **Generate** through the `ImageGenerator`, in the article's aspect ratio. If the provider returns `null` (`upstreamFailure`) or throws, atomically refund the coin (`coins.refund(owner)`).
+6. **Generate** through the `ImageGenerator`, in the article's aspect ratio. If the provider returns `null` (`upstreamFailure`) or throws, atomically refund the coin (`coins.refund(owner)`). A shutdown of the process ends the provider call through the module's `shutdown` signal; that is the same refund, answered as `interrupted`.
 
 The coin check happens *before* anything is looked up, so a visitor with an
 empty balance is told so instead of being sent looking for a prompt or an
@@ -240,7 +251,7 @@ Two details of that flow are easy to get wrong:
 
 `GenerationOutcome` is the module's own union of the endings after the upload
 check: `generated`, `insufficientCoins`, `articleUnavailable`,
-`promptUnavailable`, and `upstreamFailure`. The shared `OperationResult` does not
+`promptUnavailable`, `upstreamFailure`, and `interrupted`. The shared `OperationResult` does not
 fit, because a payment answer, an upstream answer, and two missing references
 that are not the resource of the request path have no equivalent there. The two
 `404`s are separate on purpose: only a distinct message tells the client which

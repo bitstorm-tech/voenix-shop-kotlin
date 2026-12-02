@@ -160,6 +160,8 @@ async function mountRefusedCheckout(
 describe('CheckoutView', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    // No request of this view is answered here, and none waits for a server to come back.
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('no network in this test')))
 
     const cartStore = useCartStore()
     cartStore.items = [item]

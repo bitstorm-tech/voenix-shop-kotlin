@@ -20,10 +20,13 @@ function recordingLog() {
 }
 
 describe('createShutdownHandler', () => {
-  test('stops the server gracefully, then stops the application, then exits 0', async () => {
+  test('interrupts the long requests, stops the server gracefully, then the application, then exits 0', async () => {
     const events: string[] = []
-    const { log } = recordingLog()
+    const { log, calls } = recordingLog()
     const shutdown = createShutdownHandler({
+      interruptRequests: () => {
+        events.push('interrupt')
+      },
       stopServer: (force) => {
         events.push(`server:${String(force)}`)
         return Promise.resolve()
@@ -39,7 +42,8 @@ describe('createShutdownHandler', () => {
     })
 
     await shutdown('SIGTERM')
-    expect(events).toEqual(['server:false', 'app', 'exit:0'])
+    expect(events).toEqual(['interrupt', 'server:false', 'app', 'exit:0'])
+    expect(calls.at(-1)?.args[1]).toBe('Shutdown complete')
   })
 
   test('ignores a second signal while shutdown is already in progress', async () => {
@@ -50,6 +54,7 @@ describe('createShutdownHandler', () => {
     })
     const { log } = recordingLog()
     const shutdown = createShutdownHandler({
+      interruptRequests: () => undefined,
       stopServer: async (force) => {
         events.push(`server:${String(force)}`)
         await serverGate
@@ -76,6 +81,7 @@ describe('createShutdownHandler', () => {
     const events: string[] = []
     const { log, calls } = recordingLog()
     const shutdown = createShutdownHandler({
+      interruptRequests: () => undefined,
       stopServer: (force) => {
         events.push(`server:${String(force)}`)
         if (force === true) return Promise.resolve()
@@ -103,6 +109,7 @@ describe('createShutdownHandler', () => {
     const exits: number[] = []
     const { log, calls } = recordingLog()
     const shutdown = createShutdownHandler({
+      interruptRequests: () => undefined,
       stopServer: () => Promise.resolve(),
       stopApplication: () => Promise.reject(new Error('pool close failed')),
       exit: (code) => {

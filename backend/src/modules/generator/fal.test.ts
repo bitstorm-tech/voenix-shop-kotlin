@@ -60,6 +60,7 @@ function harness(
   const logged: string[] = []
   const generate = createFalImageGenerator({
     apiKey: API_KEY,
+    shutdown: new AbortController().signal,
     fetch: async (url, init) => {
       requests.push({ url, init })
       return url === FAL_EDIT_URL ? answerGeneration() : answerDownload(url)
@@ -244,6 +245,7 @@ describe('the fal.ai background remover', () => {
     const logged: string[] = []
     const remove = createFalBackgroundRemover({
       apiKey: API_KEY,
+      shutdown: new AbortController().signal,
       fetch: async (url, init) => {
         requests.push({ url, init })
         return url === FAL_BACKGROUND_REMOVAL_URL ? answer() : downloadAnswer()

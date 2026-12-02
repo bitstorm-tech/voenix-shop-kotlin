@@ -5,6 +5,7 @@ import {
   fetchForm,
   fetchJson,
   fetchRequestToken,
+  onServerUnreachable,
   readApiError,
   resetApiClientForTests,
 } from '../api'
@@ -350,5 +351,84 @@ describe('api client', () => {
         body: formData,
       }),
     )
+  })
+
+  describe('while a deployment leaves the server unreachable', () => {
+    const proxyError = () => new Response('<html>Bad Gateway</html>', { status: 502 })
+    const unreachable = vi.fn()
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      unreachable.mockReset()
+      onServerUnreachable(unreachable)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('repeats a read until the server answers again, without a notice', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValueOnce(proxyError())
+        .mockResolvedValue(jsonResponse([{ id: 1 }]))
+      vi.stubGlobal('fetch', fetchMock)
+
+      const read = fetchJson('/api/countries')
+      await vi.advanceTimersByTimeAsync(3000)
+
+      await expect(read).resolves.toEqual([{ id: 1 }])
+      expect(fetchMock).toHaveBeenCalledTimes(3)
+      expect(unreachable).not.toHaveBeenCalled()
+    })
+
+    it('gives a read up after 15 seconds and tells the visitor once', async () => {
+      const fetchMock = vi.fn().mockRejectedValue(new TypeError('Failed to fetch'))
+      vi.stubGlobal('fetch', fetchMock)
+
+      const reads = Promise.allSettled([fetchJson('/api/countries'), fetchJson('/api/cart')])
+      await vi.advanceTimersByTimeAsync(15_000)
+
+      expect((await reads).map((read) => read.status)).toEqual(['rejected', 'rejected'])
+      expect(fetchMock).toHaveBeenCalledTimes(10)
+      expect(unreachable).toHaveBeenCalledTimes(1)
+    })
+
+    it('never repeats a write', async () => {
+      const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+        input === '/api/antiforgery/token'
+          ? jsonResponse({ requestToken: 'csrf-token' })
+          : proxyError(),
+      )
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(fetchJson('/api/checkout', { method: 'POST', body: {} })).rejects.toMatchObject({
+        status: 502,
+      })
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      expect(unreachable).toHaveBeenCalledTimes(1)
+    })
+
+    it('leaves a 502 of the backend itself alone', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(
+          jsonResponse({ message: 'The privacy policy could not be loaded' }, { status: 502 }),
+        )
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(fetchJson('/api/legal/privacy')).rejects.toMatchObject({ status: 502 })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      expect(unreachable).not.toHaveBeenCalled()
+    })
+
+    it('does not repeat an aborted read', async () => {
+      const fetchMock = vi.fn().mockRejectedValue(new DOMException('Aborted', 'AbortError'))
+      vi.stubGlobal('fetch', fetchMock)
+
+      await expect(fetchJson('/api/countries')).rejects.toMatchObject({ name: 'AbortError' })
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+    })
   })
 })
