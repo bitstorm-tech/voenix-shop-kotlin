@@ -34,6 +34,8 @@ interface FalDependencies {
   apiKey: string
   fetch: Fetch
   logger: Logger
+  /** Aborted when the process shuts down: a call in flight then ends at once, as a failure. */
+  shutdown: AbortSignal
 }
 
 /** The generation call of the editor: the upload and the composed prompt to `nano-banana-2/edit`. */
@@ -70,7 +72,7 @@ export function createFalBackgroundRemover(dependencies: FalDependencies): Backg
  * a transport failure by the error's name, because a parse error's message quotes the input it
  * failed on.
  */
-function falCall({ apiKey, fetch, logger }: FalDependencies, what: string) {
+function falCall({ apiKey, fetch, logger, shutdown }: FalDependencies, what: string) {
   const failed = (message: string, error: unknown): null => {
     logger.error({ error: errorDetails(error) }, message)
     return null
@@ -88,7 +90,7 @@ function falCall({ apiKey, fetch, logger }: FalDependencies, what: string) {
         headers: { Authorization: `Key ${apiKey}`, 'Content-Type': 'application/json' },
         body: JSON.stringify(body),
         redirect: 'manual',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MILLIS),
+        signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MILLIS), shutdown]),
       })
       if (!response.ok) {
         await response.body?.cancel()
@@ -119,7 +121,7 @@ function falCall({ apiKey, fetch, logger }: FalDependencies, what: string) {
       return null
     }
     try {
-      const signal = AbortSignal.timeout(REQUEST_TIMEOUT_MILLIS)
+      const signal = AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MILLIS), shutdown])
       let response: Response | undefined
       for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
         response = await fetch(current.toString(), {

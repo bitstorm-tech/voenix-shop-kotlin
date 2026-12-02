@@ -23,6 +23,18 @@ describe('pwaUpdate store', () => {
     expect(updateSW).toHaveBeenCalledWith(true)
   })
 
+  it('applies a deferred update once', () => {
+    const store = usePwaUpdateStore()
+    const update = vi.fn()
+
+    store.applyDeferredUpdate()
+    store.deferUpdate(update)
+    store.applyDeferredUpdate()
+    store.applyDeferredUpdate()
+
+    expect(update).toHaveBeenCalledTimes(1)
+  })
+
   it('shows a dismissed update again after the reminder delay', () => {
     const store = usePwaUpdateStore()
 

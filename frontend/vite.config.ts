@@ -33,9 +33,17 @@ export default defineConfig({
         ],
       },
       workbox: {
+        // A first visit installs the worker after the page loaded. Claiming that page puts its
+        // lazy chunks behind the precache, so a deployment during the visit cannot take them away.
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg}'],
         navigateFallback: '/index.html',
-        navigateFallbackDenylist: [/^\/api\//, /^\/images\//, /^\/robots\.txt$/, /^\/sitemap\.xml$/],
+        navigateFallbackDenylist: [
+          /^\/api\//,
+          /^\/images\//,
+          /^\/robots\.txt$/,
+          /^\/sitemap\.xml$/,
+        ],
         runtimeCaching: [
           {
             urlPattern: /\/images\//,

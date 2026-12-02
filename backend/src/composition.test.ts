@@ -251,6 +251,12 @@ describe('the built frontend', () => {
     expect(worker.headers.get('Cache-Control')).toBe('no-cache, no-store')
   })
 
+  test('a missing asset is a 404, not the index page', async () => {
+    const stale = await page('/assets/app-previous-build.js')
+    expect(stale.status).toBe(404)
+    expect(stale.headers.get('Content-Type')).not.toContain('text/html')
+  })
+
   test('the API is not swallowed by the fallback', async () => {
     const countries = await page('/api/countries')
     expect(countries.status).toBe(200)

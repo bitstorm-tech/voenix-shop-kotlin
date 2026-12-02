@@ -1,6 +1,7 @@
 {
   "common": {
-    "showPassword": "Passwort anzeigen"
+    "showPassword": "Passwort anzeigen",
+    "serverUnreachable": "Der Shop ist gerade nicht erreichbar. Bitte versuche es gleich noch einmal."
   },
   "header": {
     "products": "Produkte",
@@ -1226,6 +1227,7 @@
         "imageTooLarge": "Dein Bild ist zu groß. Bitte wähle eine kleinere Datei und versuche es erneut.",
         "imageRejected": "Dieses Bild kann nicht verwendet werden. Es muss eine JPEG-, PNG- oder WebP-Datei mit höchstens 10 MB sein.",
         "rateLimited": "Du hast in kurzer Zeit sehr viele Designs erstellt. Bitte versuche es später erneut.",
+        "interrupted": "Der Shop wurde gerade aktualisiert und hat die Erstellung abgebrochen. Bitte starte sie noch einmal.",
         "rateLimitedSeconds": "Du hast in kurzer Zeit sehr viele Designs erstellt. Bitte versuche es in {count} Sekunde erneut. | Du hast in kurzer Zeit sehr viele Designs erstellt. Bitte versuche es in {count} Sekunden erneut.",
         "rateLimitedMinutes": "Du hast in kurzer Zeit sehr viele Designs erstellt. Bitte versuche es in {count} Minute erneut. | Du hast in kurzer Zeit sehr viele Designs erstellt. Bitte versuche es in {count} Minuten erneut.",
         "resultTitle": "Dein Design",

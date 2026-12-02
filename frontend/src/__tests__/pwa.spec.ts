@@ -40,10 +40,15 @@ describe('initPwa', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+    vi.unstubAllGlobals()
   })
 
-  it('activates waiting updates silently in regular browser tabs', async () => {
+  it('defers a waiting update in a regular browser tab, and reloads once it is applied', async () => {
     const updateSW = vi.fn()
+    const serviceWorker = new EventTarget()
+    const reload = vi.fn()
+    vi.stubGlobal('navigator', { ...window.navigator, standalone: false, serviceWorker })
+    vi.stubGlobal('location', { ...window.location, reload })
     let options: RegisterSwOptions | undefined
 
     registerSWMock.mockImplementation((receivedOptions: RegisterSwOptions) => {
@@ -57,8 +62,16 @@ describe('initPwa', () => {
     initPwa()
     options?.onNeedRefresh()
 
-    expect(updateSW).toHaveBeenCalledWith(false)
+    // Nothing happens to the page by itself: activating the update would reload it.
+    expect(updateSW).not.toHaveBeenCalled()
     expect(usePwaUpdateStore().needsRefresh).toBe(false)
+
+    usePwaUpdateStore().applyDeferredUpdate()
+    expect(updateSW).toHaveBeenCalledTimes(1)
+    expect(reload).not.toHaveBeenCalled()
+
+    serviceWorker.dispatchEvent(new Event('controllerchange'))
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 
   it('shows the update prompt in standalone PWA mode', async () => {

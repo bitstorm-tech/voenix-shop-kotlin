@@ -50,6 +50,7 @@ export function createGeneratorModule({
   rateLimit,
   requestRateLimit = noopRateLimit,
   fetch = globalThis.fetch,
+  shutdown = new AbortController().signal,
 }: {
   db: Kysely<Tables>
   settings: Pick<Settings['generator'], 'dummyMode' | 'apiKey'>
@@ -65,15 +66,18 @@ export function createGeneratorModule({
   rateLimit: MiddlewareHandler
   requestRateLimit?: MiddlewareHandler
   fetch?: (url: string, init: RequestInit) => Promise<Response>
+  /** Aborted when the process shuts down; the default never is. */
+  shutdown?: AbortSignal
 }) {
   const logger = createLogger('generator')
   const coins = createMagicCoins(db)
-  const fal = { apiKey: settings.apiKey, fetch, logger }
+  const fal = { apiKey: settings.apiKey, fetch, logger, shutdown }
   const generator = createGeneratorService({
     coins,
     articleCatalog,
     promptCatalog,
     generateImage: settings.dummyMode ? dummyImageGenerator : createFalImageGenerator(fal),
+    shutdown,
     logger,
   })
   const requests = createMagicCoinRequestsService({

@@ -5,8 +5,9 @@ import { createShutdownHandler } from '@/platform/shutdown'
 
 /**
  * The process: settings, the composed application, the HTTP server, and the three workers, in one
- * process. SIGTERM and SIGINT stop the server first (with a bounded drain timeout), so no new
- * request arrives, then the workers, SPOD catalog sync, and the pool.
+ * process. SIGTERM and SIGINT interrupt the running image generations and stop the server first
+ * (with a bounded drain timeout), so no new request arrives, then the workers, SPOD catalog sync,
+ * and the pool.
  */
 const log = createLogger('main')
 
@@ -38,6 +39,9 @@ process.on('unhandledRejection', (reason) => {
 })
 
 const shutdown = createShutdownHandler({
+  interruptRequests: () => {
+    application.interruptRequests()
+  },
   stopServer: (closeActiveConnections) => server.stop(closeActiveConnections),
   stopApplication: () => application.stop(),
   exit: (code) => {

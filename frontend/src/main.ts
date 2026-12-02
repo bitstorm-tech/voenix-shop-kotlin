@@ -7,6 +7,8 @@ import App from './App.vue'
 import router from './router'
 import i18n from './i18n'
 import { initPwa } from './pwa'
+import { useToast } from './composables/useToast'
+import { onServerUnreachable } from './lib/api'
 
 const app = createApp(App)
 
@@ -25,6 +27,11 @@ watchEffect(() => {
   const title = i18n.global.te(key) ? i18n.global.t(key) : route.meta.title
   document.title = title ? `${title} | Voenix` : 'Voenix'
   document.documentElement.lang = i18n.global.locale.value
+})
+
+// A deployment leaves the server unreachable for some seconds (lib/api.ts).
+onServerUnreachable(() => {
+  useToast().toast({ title: i18n.global.t('common.serverUnreachable'), variant: 'destructive' })
 })
 
 initPwa()

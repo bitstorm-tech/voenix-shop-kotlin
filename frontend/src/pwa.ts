@@ -49,7 +49,21 @@ export function initPwa() {
     immediate: true,
     onNeedRefresh() {
       if (!isStandalonePwa()) {
-        updateSW(false)
+        // Activating the new worker drops the previous build's chunks, so the page must reload
+        // with it, and a reload destroys what the visitor is working on. The router applies the
+        // update after a route change with nothing to lose (router/newVersion.ts); until then the
+        // waiting worker changes nothing and this tab keeps running the build it loaded.
+        pwaUpdateStore.deferUpdate(() => {
+          // The plugin reloads only a page the previous worker controlled from its first request.
+          navigator.serviceWorker.addEventListener(
+            'controllerchange',
+            () => {
+              window.location.reload()
+            },
+            { once: true },
+          )
+          void updateSW()
+        })
         return
       }
 

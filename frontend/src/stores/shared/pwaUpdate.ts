@@ -8,6 +8,18 @@ export const usePwaUpdateStore = defineStore('pwaUpdate', () => {
   const updateServiceWorker = shallowRef<((reloadPage?: boolean) => void) | null>(null)
   const dismissedUpdatePending = shallowRef(false)
   let reminderTimer: ReturnType<typeof setTimeout> | null = null
+  /** A browser tab's update: it reloads the page, so it waits for a moment with nothing to lose. */
+  let deferredUpdate: (() => void) | null = null
+
+  function deferUpdate(update: () => void) {
+    deferredUpdate = update
+  }
+
+  function applyDeferredUpdate() {
+    const update = deferredUpdate
+    deferredUpdate = null
+    update?.()
+  }
 
   function clearReminderTimer() {
     if (!reminderTimer) return
@@ -51,6 +63,8 @@ export const usePwaUpdateStore = defineStore('pwaUpdate', () => {
 
   return {
     needsRefresh,
+    deferUpdate,
+    applyDeferredUpdate,
     setUpdateAvailable,
     applyUpdate,
     dismissUpdate,

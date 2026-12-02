@@ -62,6 +62,34 @@ interface ParsedApiError {
  */
 export const CSRF_ERROR_MESSAGE = 'Invalid CSRF token'
 
+/**
+ * A deployment replaces the one server instance, so for some seconds nothing answers: the
+ * connection fails, or the proxy in front answers `502`–`504` in the server's place. The proxy's
+ * answer is told from the backend's own `502` (an upstream it depends on failed) by its body, which
+ * is not the backend's JSON.
+ */
+const PROXY_ERROR_STATUSES = new Set([502, 503, 504])
+
+/**
+ * The waits between the attempts of a read while the server is unreachable: 15 seconds in all,
+ * longer than the 13 seconds a deployment was measured to take. A write is never repeated, because
+ * it may have arrived.
+ */
+const READ_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000]
+
+/** Several requests fail at once when the server is away; the listener hears of it once. */
+const UNREACHABLE_NOTICE_INTERVAL_MS = 10_000
+let lastUnreachableNoticeAt = -Infinity
+let unreachableListener: () => void = () => undefined
+
+/**
+ * Registers what tells the visitor that the server cannot be reached (main.ts: a toast). The
+ * client itself stays free of UI; the caller of the failed request still gets its error.
+ */
+export function onServerUnreachable(listener: () => void): void {
+  unreachableListener = listener
+}
+
 let cachedRequestToken: string | null = null
 let pendingRequestToken: Promise<string> | null = null
 let requestTokenCacheGeneration = 0
@@ -108,7 +136,7 @@ export async function fetchRequestToken({
 
   const cacheGeneration = requestTokenCacheGeneration
   const tokenRequest = (async () => {
-    const response = await fetch('/api/antiforgery/token')
+    const response = await send(() => fetch('/api/antiforgery/token'), true)
 
     if (!response.ok) {
       throw await toApiError(response)
@@ -145,6 +173,7 @@ export function clearApiClientCache(): void {
 
 export function resetApiClientForTests(): void {
   clearApiClientCache()
+  lastUnreachableNoticeAt = -Infinity
 }
 
 async function fetchApi<T>(path: string, options: ApiRequestOptions): Promise<T> {
@@ -173,7 +202,7 @@ async function fetchApi<T>(path: string, options: ApiRequestOptions): Promise<T>
     return init ? fetch(path, init) : fetch(path)
   }
 
-  let response = await sendRequest()
+  let response = await send(sendRequest, normalizedMethod === 'GET')
 
   // A stale token (e.g. after a server key rotation) is recoverable: refresh
   // the cached token once and retry the request.
@@ -187,6 +216,49 @@ async function fetchApi<T>(path: string, options: ApiRequestOptions): Promise<T>
   }
 
   return readResponse<T>(response, responseType ?? 'json')
+}
+
+/**
+ * Sends a request and carries a read over the seconds a deployment leaves the server unreachable.
+ * When the server stays away, or the request is a write, the listener of `onServerUnreachable`
+ * hears of it and the failure goes to the caller as it is: a `TypeError` of `fetch`, or the proxy's answer.
+ */
+async function send(request: () => Promise<Response>, isRead: boolean): Promise<Response> {
+  // An offline browser is not waiting for a deployment.
+  const delays = isRead && navigator.onLine ? READ_RETRY_DELAYS_MS : []
+  for (let attempt = 0; ; attempt += 1) {
+    const delay = delays[attempt]
+    try {
+      const response = await request()
+      if (!isProxyError(response)) return response
+      if (delay === undefined) {
+        notifyUnreachable()
+        return response
+      }
+    } catch (error) {
+      // A failed connection is a TypeError. Anything else, an abort above all, ends the request.
+      if (!(error instanceof TypeError)) throw error
+      if (delay === undefined) {
+        notifyUnreachable()
+        throw error
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, delay))
+  }
+}
+
+function isProxyError(response: Response): boolean {
+  return (
+    PROXY_ERROR_STATUSES.has(response.status) &&
+    !(response.headers.get('Content-Type') ?? '').includes('application/json')
+  )
+}
+
+function notifyUnreachable(): void {
+  const now = performance.now()
+  if (now - lastUnreachableNoticeAt < UNREACHABLE_NOTICE_INTERVAL_MS) return
+  lastUnreachableNoticeAt = now
+  unreachableListener()
 }
 
 async function isCsrfRejection(response: Response): Promise<boolean> {
