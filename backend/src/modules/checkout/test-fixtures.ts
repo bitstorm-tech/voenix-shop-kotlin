@@ -48,9 +48,9 @@ export async function resetCheckouts(db: Kysely<Tables>): Promise<void> {
   await sql`INSERT INTO article_mugs (id, position, name, description_short, description_long,
       active, category_id, price_id, height_mm, diameter_mm, print_template_width_mm,
       print_template_height_mm, dishwasher_safe, document_format_width_mm,
-      document_format_height_mm)
+      document_format_height_mm, document_format_margin_bottom_mm)
     VALUES (${MUG.articleId}, 1, 'Zaubertasse', 'Kurz', 'Lang', TRUE, 1, ${priceId}, 95, 82, 200,
-      80, TRUE, 210, 100)`.execute(db)
+      80, TRUE, 210, 100, 0)`.execute(db)
   await sql`INSERT INTO article_mug_variants (id, article_id, inside_color_code,
       outside_color_code, name, is_default, active)
     VALUES (${MUG.variantId}, ${MUG.articleId}, '#FFFFFF', '#0000FF', 'Blau', TRUE, TRUE)`.execute(

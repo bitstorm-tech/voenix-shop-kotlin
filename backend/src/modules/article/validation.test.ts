@@ -96,6 +96,7 @@ const details = {
   printTemplateHeightMm: 90,
   documentFormatWidthMm: 210,
   documentFormatHeightMm: 100,
+  documentFormatMarginBottomMm: 0,
 }
 
 describe('mugArticleInput', () => {
@@ -117,7 +118,6 @@ describe('mugArticleInput', () => {
         ...details,
         fillingQuantity: null,
         dishwasherSafe: false,
-        documentFormatMarginBottomMm: null,
       },
       mugVariants: [
         {
@@ -169,6 +169,9 @@ describe('mugArticleInput', () => {
       'mugDetails.heightMm': ['HeightMm must be greater than zero'],
       'mugDetails.documentFormatWidthMm': ['DocumentFormatWidthMm must be greater than zero'],
       'mugDetails.documentFormatHeightMm': ['DocumentFormatHeightMm must be greater than zero'],
+      'mugDetails.documentFormatMarginBottomMm': [
+        'DocumentFormatMarginBottomMm must not be negative',
+      ],
       'mugVariants[0].id': ['Id must be positive'],
       'mugVariants[0].name': ['Name is required'],
       'price.purchaseVatId': ['Purchase VAT id is required'],

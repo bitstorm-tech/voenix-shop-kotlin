@@ -24,8 +24,8 @@ import type { MugArticleInput, MugService } from './service'
 const measurement = (field: string) =>
   z.int().positive(`${field} must be greater than zero`).prefault(0)
 
-const optionalMeasurement = (field: string) =>
-  z.int().positive(`${field} must be greater than zero`).nullable().default(null)
+/** A bottom margin may be 0 mm; an omitted one is `-1` and fails the same rule. */
+const margin = (field: string) => z.int().nonnegative(`${field} must not be negative`).prefault(-1)
 
 const mugDetails = z.strictObject({
   heightMm: measurement('HeightMm'),
@@ -36,7 +36,7 @@ const mugDetails = z.strictObject({
   dishwasherSafe: z.boolean().default(false),
   documentFormatWidthMm: measurement('DocumentFormatWidthMm'),
   documentFormatHeightMm: measurement('DocumentFormatHeightMm'),
-  documentFormatMarginBottomMm: optionalMeasurement('DocumentFormatMarginBottomMm'),
+  documentFormatMarginBottomMm: margin('DocumentFormatMarginBottomMm'),
 })
 
 const mugVariant = z.strictObject({

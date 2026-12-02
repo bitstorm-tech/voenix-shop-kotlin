@@ -408,10 +408,11 @@ function validate(): boolean {
       }
     }
 
-    const margin = details.documentFormatMarginBottomMm
-    if (String(margin).trim() !== '' && parseRequiredPositiveInt(margin) === null) {
+    // 0 mm is a real margin, so this one is not run through parseRequiredPositiveInt.
+    const margin = String(details.documentFormatMarginBottomMm).trim()
+    if (margin === '' || !Number.isInteger(Number(margin)) || Number(margin) < 0) {
       fieldErrors.documentFormatMarginBottomMm =
-        'Document format margin bottom must be a positive whole number.'
+        'Document format margin bottom must be a whole number of zero or more.'
     }
   }
 
@@ -424,11 +425,6 @@ function validate(): boolean {
   }
 
   return FIELD_ERROR_KEYS.every((key) => fieldErrors[key] === undefined)
-}
-
-function optionalInt(value: string | number) {
-  const trimmedValue = String(value).trim()
-  return trimmedValue === '' ? null : Number(trimmedValue)
 }
 
 function buildPayload(): SaveAdminMugArticleRequest {
@@ -452,7 +448,7 @@ function buildPayload(): SaveAdminMugArticleRequest {
           dishwasherSafe: details.dishwasherSafe,
           documentFormatWidthMm: Number(details.documentFormatWidthMm),
           documentFormatHeightMm: Number(details.documentFormatHeightMm),
-          documentFormatMarginBottomMm: optionalInt(details.documentFormatMarginBottomMm),
+          documentFormatMarginBottomMm: Number(details.documentFormatMarginBottomMm),
         }
       : null,
     mugVariants: variants.value.map(
@@ -831,7 +827,7 @@ function removeVariant(variant: EditorVariant) {
                   />
                 </FormField>
                 <FormField
-                  label="Margin bottom (mm, optional)"
+                  label="Margin bottom (mm)"
                   for="article-document-margin-bottom"
                   :error="fieldErrors.documentFormatMarginBottomMm"
                 >
@@ -840,7 +836,7 @@ function removeVariant(variant: EditorVariant) {
                     v-model="details.documentFormatMarginBottomMm"
                     type="number"
                     inputmode="numeric"
-                    min="1"
+                    min="0"
                     step="1"
                     :aria-invalid="fieldErrors.documentFormatMarginBottomMm ? true : undefined"
                   />

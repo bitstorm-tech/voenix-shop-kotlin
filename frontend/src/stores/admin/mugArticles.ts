@@ -23,7 +23,7 @@ export interface AdminArticleMugDetailsDto {
   dishwasherSafe: boolean
   documentFormatWidthMm: number
   documentFormatHeightMm: number
-  documentFormatMarginBottomMm: number | null
+  documentFormatMarginBottomMm: number
 }
 
 export interface AdminArticleMugVariantDto {
@@ -69,7 +69,7 @@ export interface AdminArticleMugDetailsRequest {
   dishwasherSafe: boolean
   documentFormatWidthMm: number
   documentFormatHeightMm: number
-  documentFormatMarginBottomMm?: number | null
+  documentFormatMarginBottomMm: number
 }
 
 export interface AdminArticleMugVariantRequest {
