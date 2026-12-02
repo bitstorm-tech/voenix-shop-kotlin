@@ -21,9 +21,9 @@ export interface AdminArticleMugDetailsDto {
   printTemplateHeightMm: number
   fillingQuantity: string | null
   dishwasherSafe: boolean
-  documentFormatWidthMm: number | null
-  documentFormatHeightMm: number | null
-  documentFormatMarginBottomMm: number | null
+  documentFormatWidthMm: number
+  documentFormatHeightMm: number
+  documentFormatMarginBottomMm: number
 }
 
 export interface AdminArticleMugVariantDto {
@@ -67,9 +67,9 @@ export interface AdminArticleMugDetailsRequest {
   printTemplateHeightMm: number
   fillingQuantity?: string | null
   dishwasherSafe: boolean
-  documentFormatWidthMm?: number | null
-  documentFormatHeightMm?: number | null
-  documentFormatMarginBottomMm?: number | null
+  documentFormatWidthMm: number
+  documentFormatHeightMm: number
+  documentFormatMarginBottomMm: number
 }
 
 export interface AdminArticleMugVariantRequest {

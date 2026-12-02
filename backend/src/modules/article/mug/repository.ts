@@ -21,7 +21,7 @@ type Trx = Transaction<Tables>
 
 /**
  * The physical description of a mug, one value in both directions: all nine fields or none (the
- * table declares them all-or-none).
+ * table declares them all-or-none; only the filling quantity is optional within).
  */
 export interface MugDetails {
   heightMm: number
@@ -30,9 +30,9 @@ export interface MugDetails {
   printTemplateHeightMm: number
   fillingQuantity: string | null
   dishwasherSafe: boolean
-  documentFormatWidthMm: number | null
-  documentFormatHeightMm: number | null
-  documentFormatMarginBottomMm: number | null
+  documentFormatWidthMm: number
+  documentFormatHeightMm: number
+  documentFormatMarginBottomMm: number
 }
 
 /** One stored variant; variants come back with the default first, then by name, then by id. */
@@ -215,7 +215,10 @@ export function mugDetailsOf(row: Selectable<ArticleMugsTable>): MugDetails | nu
     row.diameter_mm === null ||
     row.print_template_width_mm === null ||
     row.print_template_height_mm === null ||
-    row.dishwasher_safe === null
+    row.dishwasher_safe === null ||
+    row.document_format_width_mm === null ||
+    row.document_format_height_mm === null ||
+    row.document_format_margin_bottom_mm === null
   ) {
     return null
   }

@@ -398,6 +398,8 @@ function validate(): boolean {
       ['diameterMm', details.diameterMm, 'Diameter'],
       ['printTemplateWidthMm', details.printTemplateWidthMm, 'Print template width'],
       ['printTemplateHeightMm', details.printTemplateHeightMm, 'Print template height'],
+      ['documentFormatWidthMm', details.documentFormatWidthMm, 'Document format width'],
+      ['documentFormatHeightMm', details.documentFormatHeightMm, 'Document format height'],
     ] as const
 
     for (const [field, value, label] of requiredFields) {
@@ -406,20 +408,11 @@ function validate(): boolean {
       }
     }
 
-    const optionalFields = [
-      ['documentFormatWidthMm', details.documentFormatWidthMm, 'Document format width'],
-      ['documentFormatHeightMm', details.documentFormatHeightMm, 'Document format height'],
-      [
-        'documentFormatMarginBottomMm',
-        details.documentFormatMarginBottomMm,
-        'Document format margin bottom',
-      ],
-    ] as const
-
-    for (const [field, value, label] of optionalFields) {
-      if (String(value).trim() !== '' && parseRequiredPositiveInt(value) === null) {
-        fieldErrors[field] = `${label} must be a positive whole number.`
-      }
+    // 0 mm is a real margin, so this one is not run through parseRequiredPositiveInt.
+    const margin = String(details.documentFormatMarginBottomMm).trim()
+    if (margin === '' || !Number.isInteger(Number(margin)) || Number(margin) < 0) {
+      fieldErrors.documentFormatMarginBottomMm =
+        'Document format margin bottom must be a whole number of zero or more.'
     }
   }
 
@@ -432,11 +425,6 @@ function validate(): boolean {
   }
 
   return FIELD_ERROR_KEYS.every((key) => fieldErrors[key] === undefined)
-}
-
-function optionalInt(value: string | number) {
-  const trimmedValue = String(value).trim()
-  return trimmedValue === '' ? null : Number(trimmedValue)
 }
 
 function buildPayload(): SaveAdminMugArticleRequest {
@@ -458,9 +446,9 @@ function buildPayload(): SaveAdminMugArticleRequest {
           printTemplateHeightMm: Number(details.printTemplateHeightMm),
           fillingQuantity: optionalText(details.fillingQuantity),
           dishwasherSafe: details.dishwasherSafe,
-          documentFormatWidthMm: optionalInt(details.documentFormatWidthMm),
-          documentFormatHeightMm: optionalInt(details.documentFormatHeightMm),
-          documentFormatMarginBottomMm: optionalInt(details.documentFormatMarginBottomMm),
+          documentFormatWidthMm: Number(details.documentFormatWidthMm),
+          documentFormatHeightMm: Number(details.documentFormatHeightMm),
+          documentFormatMarginBottomMm: Number(details.documentFormatMarginBottomMm),
         }
       : null,
     mugVariants: variants.value.map(
@@ -806,9 +794,7 @@ function removeVariant(variant: EditorVariant) {
             </div>
 
             <fieldset class="space-y-4 border-t border-border pt-5">
-              <legend class="text-base font-semibold text-foreground">
-                Document format (optional)
-              </legend>
+              <legend class="text-base font-semibold text-foreground">Document format</legend>
               <div class="grid gap-4 md:grid-cols-3">
                 <FormField
                   label="Width (mm)"
@@ -850,7 +836,7 @@ function removeVariant(variant: EditorVariant) {
                     v-model="details.documentFormatMarginBottomMm"
                     type="number"
                     inputmode="numeric"
-                    min="1"
+                    min="0"
                     step="1"
                     :aria-invalid="fieldErrors.documentFormatMarginBottomMm ? true : undefined"
                   />
