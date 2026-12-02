@@ -39,9 +39,10 @@ installs Hono's `serveStatic` (from `@hono/bun`) after every module's routes:
   like `/cart` or `/admin/orders` exists only inside the frontend router, so a
   full page load there must boot the SPA, which then reads the URL itself.
 
-The cache headers mirror the split Vite produces. `index.html` and the service
-worker `sw.js` are the two entry points a deployment replaces, so they must be
-revalidated on every load (`no-cache, no-store`). Everything content-hashed
+The cache headers mirror the split Vite produces. `index.html` is the entry
+point a deployment replaces, so it must be revalidated on every load
+(`no-cache, no-store`). The same holds for `sw.js`, which removes the service
+worker of the former PWA ([Deployments](deployments.md#1-the-shop-is-not-a-pwa)). Everything content-hashed
 (`.js`, `.css`, `.woff2`) may be cached for a year
 (`max-age=31536000, public, immutable`), because a new build produces new file
 names, never new content under an old name. Other files carry no cache header.
