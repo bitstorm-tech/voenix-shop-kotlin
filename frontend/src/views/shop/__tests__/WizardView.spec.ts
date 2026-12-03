@@ -374,7 +374,7 @@ describe('WizardView', () => {
     ])
   })
 
-  it('starts behind the answered product step when an article is already chosen', async () => {
+  it('starts on the product step when an article is already chosen, so colour and size can be picked', async () => {
     const wizardStore = useWizardStore()
     wizardStore.selectArticle('MUG', 1, 11)
 
@@ -387,13 +387,13 @@ describe('WizardView', () => {
       'configurator.steps.generate.label',
     ])
     expect(wrapper.get('[data-testid="wizard-navigation"]').attributes('data-current-step')).toBe(
-      '2',
+      '1',
     )
-    expect(wrapper.find('[data-testid="upload-image-step"]').exists()).toBe(true)
-
-    await wrapper.get('[data-testid="wizard-back"]').trigger('click')
-
     expect(wrapper.find('[data-testid="select-article-step"]').exists()).toBe(true)
+
+    await nextButton(wrapper).trigger('click')
+
+    expect(wrapper.find('[data-testid="upload-image-step"]').exists()).toBe(true)
   })
 
   it('creates an editor draft from generated images and navigates to the editor on finish', async () => {
@@ -410,6 +410,7 @@ describe('WizardView', () => {
 
     const { router, wrapper } = await mountWizard()
 
+    await nextButton(wrapper).trigger('click')
     await nextButton(wrapper).trigger('click')
     await nextButton(wrapper).trigger('click')
     await nextButton(wrapper).trigger('click')
@@ -436,6 +437,7 @@ describe('WizardView', () => {
 
     const { router, wrapper } = await mountWizard()
 
+    await nextButton(wrapper).trigger('click')
     await nextButton(wrapper).trigger('click')
     await wrapper.get('[data-testid="skip-style"]').trigger('click')
     await flushPromises()
