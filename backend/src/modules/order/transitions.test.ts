@@ -4,6 +4,7 @@ import { write } from '@/platform/db/database'
 import { count, testDatabase } from '@test-support/database'
 import { rejectionOf } from '@test-support/values'
 import {
+  FRONTEND_BASE_URL,
   orderEvents,
   orderModuleFor,
   placeInput,
@@ -43,7 +44,7 @@ const statusOf = async (orderId: number) =>
 beforeEach(() => resetOrders(database.db))
 
 describe('the paid transition (orders.confirmFree, the webhook)', () => {
-  test('pays, redeems the coupon, and requests production in one commit, exactly once', async () => {
+  test('pays, redeems the coupon, requests production, and enqueues the mail in one commit, exactly once', async () => {
     const orders = await placedWithCoupon()
 
     expect(await write(database.db, (trx) => orders.confirmFree(trx, 1))).toBe('paid')
@@ -53,7 +54,27 @@ describe('the paid transition (orders.confirmFree, the webhook)', () => {
     expect(await count(database.db, 'promotion_redemptions')).toBe(1)
     expect(await count(database.db, 'promotion_reservations')).toBe(0)
     expect(await count(database.db, 'production_requests')).toBe(1)
-    expect(await count(database.db, 'email_jobs')).toBe(1) // the placement's, no second mail
+    const mails = await database.db
+      .selectFrom('email_jobs')
+      .select(['payload', 'order_id'])
+      .execute()
+    expect(mails).toHaveLength(1)
+    expect(mails[0]?.order_id).toBe(1)
+    const mail = mails[0]?.payload as {
+      kind: string
+      recipient: string
+      subject: string
+      text: string
+    }
+    expect(mail.kind).toBe('ORDER_CONFIRMATION')
+    expect(mail.recipient).toBe('kunde@example.com')
+    expect(mail.subject).toBe('Bestellbestätigung #1')
+    const { access_token: token } = await database.db
+      .selectFrom('orders')
+      .select('access_token')
+      .executeTakeFirstOrThrow()
+    expect(mail.text).toContain(`${FRONTEND_BASE_URL}/order/${token}`)
+    expect(mail.text).toContain('Tasse Klassik')
     expect(
       (await orderEvents(database.db)).map(({ kind, actorType, cause }) => [
         kind,
@@ -77,24 +98,28 @@ describe('the paid transition (orders.confirmFree, the webhook)', () => {
     expect(await count(database.db, 'production_requests')).toBe(1)
   })
 
-  test('a production request that fails rolls the payment and the redemption back', async () => {
-    const orders = await placedWithCoupon()
-    await sql`CREATE FUNCTION refuse_request() RETURNS trigger LANGUAGE plpgsql AS
-      $$ BEGIN RAISE EXCEPTION 'production refused'; END $$`.execute(database.db)
-    await sql`CREATE TRIGGER refuse_request BEFORE INSERT ON production_requests
-      FOR EACH ROW EXECUTE FUNCTION refuse_request()`.execute(database.db)
-    try {
-      expect(await rejectionOf(write(database.db, (trx) => orders.confirmFree(trx, 1)))).toBe(
-        'production refused',
-      )
-    } finally {
-      await sql`DROP TRIGGER refuse_request ON production_requests`.execute(database.db)
-      await sql`DROP FUNCTION refuse_request()`.execute(database.db)
-    }
-    expect(await statusOf(1)).toBe('PENDING')
-    expect(await count(database.db, 'promotion_redemptions')).toBe(0)
-    expect(await count(database.db, 'promotion_reservations')).toBe(1)
-  })
+  test.each(['production_requests', 'email_jobs'] as const)(
+    'a refused insert into %s rolls the payment and the redemption back',
+    async (table) => {
+      const orders = await placedWithCoupon()
+      await sql`CREATE FUNCTION refuse_insert() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'insert refused'; END $$`.execute(database.db)
+      await sql`CREATE TRIGGER refuse_insert BEFORE INSERT ON ${sql.table(table)}
+        FOR EACH ROW EXECUTE FUNCTION refuse_insert()`.execute(database.db)
+      try {
+        expect(await rejectionOf(write(database.db, (trx) => orders.confirmFree(trx, 1)))).toBe(
+          'insert refused',
+        )
+      } finally {
+        await sql`DROP TRIGGER refuse_insert ON ${sql.table(table)}`.execute(database.db)
+        await sql`DROP FUNCTION refuse_insert()`.execute(database.db)
+      }
+      expect(await statusOf(1)).toBe('PENDING')
+      expect(await count(database.db, 'promotion_redemptions')).toBe(0)
+      expect(await count(database.db, 'promotion_reservations')).toBe(1)
+      expect(await count(database.db, 'email_jobs')).toBe(0)
+    },
+  )
 
   test('an exhausted coupon still pays the order, without a redemption', async () => {
     const { orders } = await orderModuleFor(database.db)

@@ -45,9 +45,8 @@ const SHIPPING_PROMISE =
   'Sobald deine Zahlung eingegangen ist und deine Bestellung versendet wurde, erhältst du eine Versandbestätigung per E-Mail.'
 
 /**
- * The mail a customer receives when their order was *placed*, before anything is known about the
- * payment. Every sentence is payment-neutral: it confirms that the order arrived, never that it was
- * paid, and the link shows its real current status.
+ * The mail a customer receives when their order was paid (the paid transition enqueues it). The
+ * sentences stay payment-neutral, and the link shows the order's real current status.
  */
 export function renderOrderConfirmation(
   data: OrderConfirmationData,

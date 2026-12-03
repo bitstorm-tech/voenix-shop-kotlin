@@ -1,9 +1,10 @@
 import type { Transaction } from 'kysely'
+import { renderOrderConfirmation, type EmailModule } from '@/modules/email'
 import { requestProduction } from '@/modules/production'
 import type { PromotionCodes } from '@/modules/promotion'
 import type { Tables } from '@/platform/db/database'
 import { createLogger } from '@/platform/logging'
-import { lockOrder, recordEvent, setOrderStatus, type PaidBy } from './repository'
+import { lockOrder, recordEvent, setOrderStatus, storedOrder, type PaidBy } from './repository'
 
 /** What the paid transition did: the first two are successes, the last two changed nothing. */
 export type PaidResult = 'paid' | 'alreadyPaid' | 'cancelled' | 'notFound'
@@ -22,15 +23,50 @@ export type OrderTransitions = ReturnType<typeof createOrderTransitions>
  */
 export function createOrderTransitions({
   promotionCodes,
+  email,
+  orderUrl,
 }: {
   promotionCodes: Pick<PromotionCodes, 'redeem' | 'release'>
+  email: { outbox: Pick<EmailModule['outbox'], 'enqueue'> }
+  /** The permanent page of one order, from its access token. */
+  orderUrl: (accessToken: string) => string
 }) {
   const logger = createLogger('order')
+
+  /** The confirmation mail, rendered from the stored order and enqueued in `trx`. */
+  const enqueueConfirmation = async (trx: Transaction<Tables>, orderId: number) => {
+    const order = await storedOrder(trx, orderId)
+    if (order === undefined) throw new Error(`Order ${String(orderId)} vanished under its lock`)
+    await email.outbox.enqueue(
+      trx,
+      renderOrderConfirmation({
+        recipient: order.email,
+        orderId,
+        orderDate: order.orderDate,
+        orderUrl: orderUrl(order.accessToken),
+        customerFirstName: order.shippingAddress.firstName,
+        shippingAddress: order.shippingAddress,
+        billingAddress: order.billingAddress,
+        items: order.lines.map((line) => ({
+          articleName: line.articleName,
+          variantName: line.variantName,
+          quantity: line.quantity,
+          unitPriceInCents: line.unitPriceCents,
+        })),
+        subtotalInCents: order.subtotalCents,
+        shippingCostInCents: order.shippingCostCents,
+        discountInCents: order.discountCents,
+        totalInCents: order.totalCents,
+      }),
+      { orderId },
+    )
+  }
 
   return {
     /**
      * The paid transition, inside the caller's transaction: lock, redeem the promotion, mark the
-     * order `PAID`, record `ORDER_PAID` with `by` in its history, request production. Everything
+     * order `PAID`, record `ORDER_PAID` with `by` in its history, request production, and enqueue
+     * the confirmation mail, so an aborted payment never sends one. Everything
      * commits together or not at all, and a second call finds the order `PAID` and does nothing
      * twice, an event included. A redemption the promotion refuses (its
      * limit ran out while the customer paid) does not stop the order from being paid: the money
@@ -63,6 +99,7 @@ export function createOrderTransitions({
       await setOrderStatus(trx, orderId, 'PAID')
       await recordEvent(trx, orderId, { kind: 'ORDER_PAID', ...by })
       await requestProduction(trx, orderId)
+      await enqueueConfirmation(trx, orderId)
       logger.info({ orderId, actorType: by.actorType, cause: by.cause }, 'Order marked as PAID')
       return 'paid'
     },

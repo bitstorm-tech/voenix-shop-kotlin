@@ -14,7 +14,7 @@ subfolder.
 - [Who may read an order](#who-may-read-an-order)
 - [The access token and the permanent link](#the-access-token-and-the-permanent-link)
 - [Placing an order](#placing-an-order)
-  - [Why the confirmation mail hangs on the placement](#why-the-confirmation-mail-hangs-on-the-placement)
+  - [Why the confirmation mail waits for the payment](#why-the-confirmation-mail-waits-for-the-payment)
 - [The paid transition](#the-paid-transition)
 - [Cancelling an order, and a payment that ends](#cancelling-an-order-and-a-payment-that-ends)
 - [Payment](#payment)
@@ -313,10 +313,8 @@ the lines with the prices the customer was quoted.
    (`CatalogVariant.spodHotspot`, `NULL` on a mug): what is printed must be what
    was previewed, so a later sync cannot change it (#260, decisions 8 and 14).
 3. **The write.** The order with a fresh access token and `total = subtotal +
-   shipping - discount`, its lines in the customer's order (`position`), and the
-   confirmation mail: `renderOrderConfirmation(...)` rendered now and
-   `outbox.enqueue(trx, …, { orderId })` in the same transaction, attributed
-   to the new order so its history can list it.
+   shipping - discount`, and its lines in the customer's order (`position`). No
+   mail: the confirmation belongs to [the paid transition](#the-paid-transition).
 
 A `null` billing address means "same as shipping" and is stored as the
 shipping values. The answer of a fresh placement is `{ kind: 'placed', order }`
@@ -324,25 +322,26 @@ with the `PayableOrder` snapshot: order id, cart id, total, e-mail, phone, and
 the two stored addresses, which is everything a payment needs and nothing else
 (the cart id is what the checkout's retry route closes once the payment stands).
 
-### Why the confirmation mail hangs on the placement
+### Why the confirmation mail waits for the payment
 
 | Write | Side effects in its transaction |
 | --- | --- |
-| placement | the confirmation mail |
-| the paid transition | the promotion redemption, the production request |
+| placement | none beyond the order and its `ORDER_PLACED` event |
+| the paid transition | the promotion redemption, the production request, the confirmation mail |
 
-The mail carries the permanent link, and a customer whose payment failed needs
-that link most: it is the order they want to look at. Waiting for the payment
-would hand out the handle exactly when it is least needed (issue #110, Joe's
-decision 3). Because the enqueue joins the placing transaction, a placement
-that rolls back leaves no mail, and a committed order is never without one.
-The accepted edge: an order cancelled right after placement, because Mollie
-refused to create a payment, still has its confirmation mail. The template is
-payment-neutral, and the link shows the real status.
+Decided by Joe on 2026-12-03, back to D23 of the order migration (trigger is
+`PAID`): a customer who aborts the payment at Mollie must not receive an
+order confirmation for an order they never bought. Until then the mail hung on
+the placement (since #110), with the argument that a customer whose payment
+failed needs the permanent link most. That argument did not hold: the link's
+page is read-only and offers no way to pay again; the retry runs through the
+browser that placed the order. A free order is paid inside the placing TX1, so
+it still gets its mail in the same commit.
 
-Since #248 the outbox stores the **rendered** mail, so the order module renders
-it at placement from the input it was given; there is no resolver that reads
-the order again per attempt.
+Since #248 the outbox stores the **rendered** mail; the paid transition renders
+it from the stored order (`storedOrder(trx, id)`, read in the paying
+transaction, which is what lets a free order placed in that same transaction be
+read); there is no resolver that reads the order again per attempt.
 
 ## The paid transition
 
@@ -361,11 +360,11 @@ SELECT … FROM orders WHERE id = ? FOR NO KEY UPDATE   before the status is rea
   → PAID        'alreadyPaid'     nothing happens twice
   → CANCELLED   'cancelled'       the order stays cancelled
   → PENDING     promotionCodes.redeem(trx, …) · status = PAID · ORDER_PAID event
-                · requestProduction(trx, orderId) → 'paid'
+                · requestProduction(trx, orderId) · confirmation mail → 'paid'
 ```
 
-Everything commits together or not at all: a failing production request rolls
-the status and the redemption back. The lock is what makes a double webhook,
+Everything commits together or not at all: a failing production request or a
+refused mail enqueue rolls the status and the redemption back. The lock is what makes a double webhook,
 or a webhook racing the detail refresh, idempotent: the second caller waits,
 reads `PAID`, and does nothing. A redemption the promotion refuses (its usage
 limit ran out while the customer was paying) does **not** stop the order from
@@ -902,8 +901,8 @@ transaction fail.
 | File | What it states |
 | --- | --- |
 | `routes.test.ts` | the history (own orders newest first, the account/guest separation, nobody gets `[]`), the exact wire shape, the detail's `404` for foreign, unknown, and malformed ids, the lookup with its uniform `404` and no token in the answer, `no-store` everywhere, the admin PDF list, download, and failure codes against a fake generator |
-| `placement.test.ts` | the snapshot of a mug and a SPOD line (`spod_hotspot` included), the billing fallback, the mail payload with the permanent link and the order id on the job; one `ORDER_PLACED` event and none for `alreadyPlaced` (and `alreadyPaid` in the checkout journeys); a cancelled order freeing the cart; `unknownArticle` writing nothing; order and mail as one commit (a failing enqueue, a rolled-back caller); the `payable` matrix; `orderItem` for owner and stranger |
-| `transitions.test.ts` | the paid transition: redemption plus production request in one commit, exactly once, also for two concurrent calls; rolled back by a failing production request; an exhausted coupon still paying; a cancelled order never paid; `cancel` releasing the reservation and refusing a paid order; `ORDER_PAID` (`CUSTOMER`, `FREE_ORDER`) and `ORDER_CANCELLED` (`PAYMENT_START_REFUSED`) written once, nothing for a no-op |
+| `placement.test.ts` | the snapshot of a mug and a SPOD line (`spod_hotspot` included), the billing fallback, no mail; one `ORDER_PLACED` event and none for `alreadyPlaced` (and `alreadyPaid` in the checkout journeys); a cancelled order freeing the cart; `unknownArticle` writing nothing; a rolled-back caller leaving no order; the `payable` matrix; `orderItem` for owner and stranger |
+| `transitions.test.ts` | the paid transition: redemption, production request, and the confirmation mail (payload with the permanent link, order id on the job) in one commit, exactly once, also for two concurrent calls; rolled back by a failing production request or a refused mail; an exhausted coupon still paying; a cancelled order never paid; `cancel` releasing the reservation and refusing a paid order; `ORDER_PAID` (`CUSTOMER`, `FREE_ORDER`) and `ORDER_CANCELLED` (`PAYMENT_START_REFUSED`) written once, nothing for a no-op |
 | `findings.test.ts` | `orders.findings` against seeded orders and payments with a fixed `now`: both kinds, a payment just below and exactly at the hour, a cancelled order's open payment, an abandoned checkout, and a retried order whose old payment ended while the current one is young |
 | `production-reads.test.ts` | `productionData` with the snapshot, the image path, and the Berlin date across midnight; a vanished image file; `fulfillmentOrders`; `shippingNotificationOrder`. The `PrintImageReads` here is a one-statement fake in `test-fixtures.ts` (order may not import cart); the cart's implementation is tested in the cart module |
 | `payment/payment.test.ts` | `startPayment`: one row and no second provider call on repeat, three concurrent starts making one payment, a second payment after an expired one, a refusal cancelling the order and releasing the reservation, a refusal racing a second start (the order ends cancelled with no payment), no payment for a non-pending order; the webhook: a double and concurrent `PAID` paying once, `PAID` and the paid transition rolled back together by a failing production request and confirmed by the redelivery, `OPEN` after `PAID` leaving `PAID`, the amount mismatch, a failed payment releasing the reservation, `403`, `400`, `502`, and the unknown payment; the history never calling Mollie, the detail refresh repairing a missed webhook, the degraded refresh; the reconciliation: only payments under way and older than 15 minutes asked, once each and in id order (exactly 15 minutes, a younger, and an ended payment untouched), `PAID` paying the order with its production request and redemption, `EXPIRED`, `FAILED`, and `CANCELED` releasing the reservation and leaving the order `PENDING`, a payment Mollie cannot answer about and a paid transition the database refuses each leaving the other payments reconciled (the refused one with no event), a release the database refuses leaving the payment under way until the next scan ends it, an aborted signal stopping after the first payment; the history: `PAYMENT_STARTED` once for a repeated start, `ORDER_PAID` and `PAYMENT_STATUS_CHANGED` once with the cause `WEBHOOK`, `REFRESH`, or `RECONCILIATION` however often the answer repeats, the amount mismatch recording the payment but not the order, a refused start recording `ORDER_CANCELLED`; the recheck: a paid answer paying the order with its production request and redemption, `PAYMENT_STATUS_CHANGED` with `ADMIN_RECHECK` and the admin's id written once over two rechecks, an unchanged status recording nothing, two concurrent rechecks of one change recording it once, a webhook paying while the recheck waits for Mollie answering the stored `PAID` pair and recording nothing, `conflict` without a payment and `notFound` for an unknown order |

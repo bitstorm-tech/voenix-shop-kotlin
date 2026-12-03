@@ -121,8 +121,8 @@ Some decisions live in the copy and stay as the Kotlin backend made them:
 - `SUPPLIER_INVITATION` links to the same set-password page as the reset, but
   has its own text: the reset says "you requested this", which is wrong for
   someone who was invited.
-- The order confirmation is sent when the order is **placed**, so every
-  sentence is payment-neutral. It and the shipping notification carry the
+- The order confirmation is sent when the order is **paid** (see the order
+  guide); its sentences stay payment-neutral. It and the shipping notification carry the
   permanent order link and the same `DURABLE_LINK_HINT` sentence, owned once in
   `layout.ts`.
 - The shipping notification reports one package: it names no price, never

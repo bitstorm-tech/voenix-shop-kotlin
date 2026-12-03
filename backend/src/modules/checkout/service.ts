@@ -67,7 +67,7 @@ export type CheckoutService = ReturnType<typeof createCheckoutService>
 /**
  * The checkout in two transactions (#247). The read-only guards run first, so a checkout that could
  * never succeed writes nothing. **TX1** holds the cart row lock while it reserves the coupon, places
- * the order with its confirmation mail, and, for a free order or a live order that is already paid,
+ * the order, and, for a free order or a live order that is already paid,
  * settles it and closes the cart. The provider call runs outside any transaction. **TX2** closes
  * the cart once a payment exists. A provider refusal leaves the cart active: `orders.startPayment`
  * has cancelled the order and released the reservation, and the customer's next attempt finds

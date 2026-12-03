@@ -58,7 +58,9 @@ export function createOrderModule({
 }) {
   const repository = createOrderRepository(db)
   const paymentRepository = createPaymentRepository(db)
-  const transitions = createOrderTransitions({ promotionCodes })
+  /** The permanent page of one order; the token is URL-safe, so nothing needs escaping. */
+  const orderUrl = (accessToken: string) => `${settings.frontendBaseUrl}/order/${accessToken}`
+  const transitions = createOrderTransitions({ promotionCodes, email, orderUrl })
   const payments = createPaymentService({
     db,
     repository: paymentRepository,
@@ -69,12 +71,11 @@ export function createOrderModule({
   const service = createOrderService({
     repository,
     articleCatalog,
-    email,
     images,
     printImages,
     payments,
     shippingOfOrders: (orderIds) => customerShippingOfOrders(db, orderIds),
-    frontendBaseUrl: settings.frontendBaseUrl,
+    orderUrl,
   })
 
   const productionOrders: ProductionOrders = {
@@ -91,11 +92,11 @@ export function createOrderModule({
     routes,
     adminPdfRoutes,
     orders: {
-      /** Checkout TX1: places the order and enqueues its confirmation mail in `trx`. */
+      /** Checkout TX1: places the order in `trx`; its confirmation mail waits for the payment. */
       place: service.place,
       /** The retry journey's read: the order a payment is started for again. */
       payable: service.payable,
-      /** Checkout TX1 for a free order: the paid transition in `trx`, recorded as the customer's. */
+      /** Checkout TX1 for a free order: the paid transition (and its mail) in `trx`, recorded as the customer's. */
       confirmFree: (trx: Transaction<Tables>, orderId: number) =>
         transitions.markPaid(trx, orderId, { actorType: 'CUSTOMER', cause: 'FREE_ORDER' }),
       /** Gives up a pending order and releases its reservation, in `trx`; `startPayment` calls it itself. */

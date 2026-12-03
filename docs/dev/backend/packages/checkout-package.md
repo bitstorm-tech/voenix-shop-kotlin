@@ -43,9 +43,8 @@ order module's payment start between them:
 
 - **TX1** locks and reads the active cart row (`SELECT … FOR UPDATE` through
   `lockActiveCart`), checks the checkout guards (non-empty, integer bound,
-  shippable country, SPOD phone rule), reserves the coupon, places the order
-  together with its rendered confirmation mail, and, for a **free** order,
-  confirms it and closes the cart. Everything in it commits together or not at
+  shippable country, SPOD phone rule), reserves the coupon, places the order, and, for a **free** order,
+  confirms it (the paid transition enqueues its confirmation mail) and closes the cart. Everything in it commits together or not at
   all. The lock is what makes a second submission of the same cart wait and then
   find the live order (`alreadyPlaced`) instead of racing `ux_orders_live_cart`,
   and reading after the lock guarantees no concurrently added line is dropped;

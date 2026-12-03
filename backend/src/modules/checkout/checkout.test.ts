@@ -150,7 +150,7 @@ describe('POST /api/checkout', () => {
       total_cents: TOTAL_CENTS,
     })
     expect(await count(database.db, 'payments')).toBe(1)
-    expect(await count(database.db, 'email_jobs')).toBe(1)
+    expect(await count(database.db, 'email_jobs')).toBe(0) // the mail waits for the payment
     expect(await cartStatus(cartId)).toBe('CHECKED_OUT')
   })
 

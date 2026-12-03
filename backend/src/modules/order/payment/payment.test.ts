@@ -253,15 +253,19 @@ describe('POST /api/payments/webhook/{secret}', () => {
     expect(await count(database.db, 'production_requests')).toBe(0)
   })
 
-  test('a failed payment keeps the order pending and releases the reservation', async () => {
-    const { module, order, report, app } = await placed()
-    await module.orders.startPayment(order)
-    report('tr_1_1', { status: 'FAILED' })
-    expect((await webhook(app, 'tr_1_1')).status).toBe(200)
-    expect(await orderStatus()).toBe('PENDING')
-    expect((await payments())[0]?.status).toBe('FAILED')
-    expect(await count(database.db, 'promotion_reservations')).toBe(0)
-  })
+  test.each(['FAILED', 'CANCELED'] as const)(
+    'a %s payment keeps the order pending, releases the reservation, and sends no mail',
+    async (status) => {
+      const { module, order, report, app } = await placed()
+      await module.orders.startPayment(order)
+      report('tr_1_1', { status })
+      expect((await webhook(app, 'tr_1_1')).status).toBe(200)
+      expect(await orderStatus()).toBe('PENDING')
+      expect((await payments())[0]?.status).toBe(status)
+      expect(await count(database.db, 'promotion_reservations')).toBe(0)
+      expect(await count(database.db, 'email_jobs')).toBe(0)
+    },
+  )
 
   test('the documented refusals: wrong secret, missing id, provider silent, unknown payment', async () => {
     const { app, calls, report, module, order } = await placed()
