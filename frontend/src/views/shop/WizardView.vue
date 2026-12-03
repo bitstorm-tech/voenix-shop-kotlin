@@ -48,11 +48,12 @@ onBeforeUnmount(() => {
 })
 
 /**
- * An article chosen before the wizard opens (the product overview) keeps the product step first
- * but answered: the wizard starts behind it, and the customer can still go back to change it.
+ * An article chosen before the wizard opens (the product overview) puts the product step first
+ * and the wizard starts on it: the step opens the large card of that article, where colour and
+ * size are chosen - the overview card offers no size, so skipping the step would skip the size.
  */
 const startsWithChosenArticle = wizardStore.hasSelectedArticle
-const currentStep = shallowRef(startsWithChosenArticle ? 2 : 1)
+const currentStep = shallowRef(1)
 const isCreatingDraft = shallowRef(false)
 const isValidatingPromptQuery = shallowRef(requestedPromptId !== null)
 const hasValidPreselectedPrompt = shallowRef(false)
