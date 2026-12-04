@@ -1,7 +1,6 @@
 import { randomBytes } from 'node:crypto'
 import type { Transaction } from 'kysely'
 import { catalogKey, type ArticleCatalog } from '@/modules/article'
-import { renderOrderConfirmation, type EmailModule } from '@/modules/email'
 import type { ImageModule } from '@/modules/image'
 import type {
   OrderCustomerShipping,
@@ -13,7 +12,6 @@ import { notFound, ok, type OperationResult } from '@/platform/operation'
 import { renderInvoice } from './invoice'
 import type { PaymentService } from './payment/service'
 import {
-  berlinDate,
   insertOrder,
   liveOrderOfCart,
   recordEvent,
@@ -70,25 +68,20 @@ export type OrderService = ReturnType<typeof createOrderService>
 export function createOrderService({
   repository,
   articleCatalog,
-  email,
   images,
   printImages,
   payments,
   shippingOfOrders,
-  frontendBaseUrl,
+  orderUrl,
 }: {
   repository: OrderRepository
   articleCatalog: Pick<ArticleCatalog, 'find'>
-  email: { outbox: Pick<EmailModule['outbox'], 'enqueue'> }
   images: Pick<ImageModule, 'privateStorage'>
   printImages: PrintImageReads
   payments: Pick<PaymentService, 'stored' | 'refreshed'>
   shippingOfOrders: (orderIds: readonly number[]) => Promise<Map<number, OrderCustomerShipping>>
-  frontendBaseUrl: string
+  orderUrl: (accessToken: string) => string
 }) {
-  /** The permanent page of one order; the token is URL-safe, so nothing needs escaping. */
-  const orderUrl = (accessToken: string) => `${frontendBaseUrl}/order/${accessToken}`
-
   const shippingFields = (shipping: OrderCustomerShipping | undefined) => ({
     shippingStatus: shipping?.shippingStatus ?? null,
     shipments: shipping?.shipments ?? [],
@@ -168,10 +161,8 @@ export function createOrderService({
     /**
      * Places one order inside the caller's transaction (checkout TX1, which holds the cart row
      * lock): the live order of the cart if it has one, otherwise the catalog snapshot of every line,
-     * the order with its lines and access token, its `ORDER_PLACED` event, and the confirmation
-     * mail, rendered now and
-     * enqueued in the same transaction, so an order and its mail are one committed fact. Without
-     * the caller's cart lock a concurrent placement fails on `ux_orders_live_cart` and throws.
+     * the order with its lines and access token, and its `ORDER_PLACED` event. The confirmation
+     * mail is the paid transition's, never the placement's. Without the caller's cart lock a concurrent placement fails on `ux_orders_live_cart` and throws.
      */
     place: async (trx: Transaction<Tables>, input: PlaceOrderInput): Promise<PlaceOrderResult> => {
       const live = await liveOrderOfCart(trx, input.cartId)
@@ -197,33 +188,10 @@ export function createOrderService({
         return snapshot
       }
       const accessToken = randomBytes(32).toString('base64url')
-      const { orderId, createdAt } = await insertOrder(trx, input, accessToken, snapshotOf)
+      const { orderId } = await insertOrder(trx, input, accessToken, snapshotOf)
       await recordEvent(trx, orderId, { kind: 'ORDER_PLACED', actorType: 'CUSTOMER' })
       const billingAddress = input.billingAddress ?? input.shippingAddress
       const totalCents = input.subtotalCents + input.shippingCostCents - input.discountCents
-      await email.outbox.enqueue(
-        trx,
-        renderOrderConfirmation({
-          recipient: input.email,
-          orderId,
-          orderDate: berlinDate(createdAt),
-          orderUrl: orderUrl(accessToken),
-          customerFirstName: input.shippingAddress.firstName,
-          shippingAddress: input.shippingAddress,
-          billingAddress,
-          items: input.lines.map((line) => ({
-            articleName: snapshotOf(line).articleName,
-            variantName: snapshotOf(line).variantName,
-            quantity: line.quantity,
-            unitPriceInCents: line.priceCents + line.promptPriceCents,
-          })),
-          subtotalInCents: input.subtotalCents,
-          shippingCostInCents: input.shippingCostCents,
-          discountInCents: input.discountCents,
-          totalInCents: totalCents,
-        }),
-        { orderId },
-      )
       return {
         kind: 'placed',
         order: {

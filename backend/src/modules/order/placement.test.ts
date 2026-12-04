@@ -1,12 +1,10 @@
 import { beforeEach, describe, expect, test } from 'bun:test'
-import { sql } from 'kysely'
 import { write } from '@/platform/db/database'
 import { count, seedUser, testDatabase } from '@test-support/database'
 import { rejectionOf } from '@test-support/values'
 import {
   ADDRESS,
   catalog,
-  FRONTEND_BASE_URL,
   MUG,
   orderEvents,
   orderModuleFor,
@@ -28,7 +26,7 @@ const place = async (input: PlaceOrderInput) => {
 beforeEach(() => resetOrders(database.db))
 
 describe('orders.place', () => {
-  test('snapshots every line, falls back to the shipping address, and enqueues the mail', async () => {
+  test('snapshots every line, falls back to the shipping address, and enqueues no mail', async () => {
     const cartId = await seedCart(database.db)
     const { privateStorage } = await module()
     const image = await seedPrintImage(database.db, privateStorage)
@@ -131,23 +129,8 @@ describe('orders.place', () => {
       },
     ])
 
-    const mails = await database.db
-      .selectFrom('email_jobs')
-      .select(['payload', 'order_id'])
-      .execute()
-    expect(mails).toHaveLength(1)
-    expect(mails[0]?.order_id).toBe(order.id)
-    const mail = mails[0]?.payload as {
-      kind: string
-      recipient: string
-      subject: string
-      text: string
-    }
-    expect(mail.kind).toBe('ORDER_CONFIRMATION')
-    expect(mail.recipient).toBe('kunde@example.com')
-    expect(mail.subject).toBe('Bestellbestätigung #1')
-    expect(mail.text).toContain(`${FRONTEND_BASE_URL}/order/${order.access_token}`)
-    expect(mail.text).toContain('Shirt Organic')
+    // The confirmation mail waits for the payment (the paid transition).
+    expect(await count(database.db, 'email_jobs')).toBe(0)
   })
 
   test('a cart with a live order answers that stored order and writes nothing', async () => {
@@ -158,7 +141,6 @@ describe('orders.place', () => {
     )
     expect(second).toEqual({ kind: 'alreadyPlaced', order: placedOrder(first) })
     expect(await count(database.db, 'orders')).toBe(1)
-    expect(await count(database.db, 'email_jobs')).toBe(1)
     expect(await orderEvents(database.db)).toEqual([
       {
         orderId: 1,
@@ -202,7 +184,7 @@ describe('orders.place', () => {
     expect(await count(database.db, 'email_jobs')).toBe(0)
   })
 
-  test('the order and its mail are one commit: a failing enqueue or a rollback leaves neither', async () => {
+  test('a rollback of the checkout transaction leaves no order', async () => {
     const cartId = await seedCart(database.db)
     const { orders } = await module()
     expect(
@@ -213,22 +195,8 @@ describe('orders.place', () => {
         }),
       ),
     ).toBe('the checkout transaction fails afterwards')
-
-    await sql`CREATE FUNCTION refuse_mail() RETURNS trigger LANGUAGE plpgsql AS
-      $$ BEGIN RAISE EXCEPTION 'mail refused'; END $$`.execute(database.db)
-    await sql`CREATE TRIGGER refuse_mail BEFORE INSERT ON email_jobs
-      FOR EACH ROW EXECUTE FUNCTION refuse_mail()`.execute(database.db)
-    try {
-      expect(
-        await rejectionOf(write(database.db, (trx) => orders.place(trx, placeInput(cartId)))),
-      ).toBe('mail refused')
-    } finally {
-      await sql`DROP TRIGGER refuse_mail ON email_jobs`.execute(database.db)
-      await sql`DROP FUNCTION refuse_mail()`.execute(database.db)
-    }
     expect(await count(database.db, 'orders')).toBe(0)
     expect(await count(database.db, 'order_items')).toBe(0)
-    expect(await count(database.db, 'email_jobs')).toBe(0)
   })
 
   test('deleting a registered user preserves their order with user_id set to null (DSGVO)', async () => {

@@ -152,6 +152,9 @@ export interface StoredOrder extends PayableOrder {
   /** The bearer credential behind the permanent link; never log it, never answer it. */
   accessToken: string
   orderDate: string
+  subtotalCents: number
+  shippingCostCents: number
+  discountCents: number
   lines: StoredLine[]
 }
 
@@ -380,41 +383,7 @@ export function createOrderRepository(db: Kysely<Tables>) {
      * id only; the file name is the cart module's to answer (see `PrintImageReads`).
      */
     storedOrder: (orderId: number): Promise<StoredOrder | undefined> =>
-      read(db, async (trx) => {
-        const row = await trx
-          .selectFrom('orders')
-          .select([...payableColumns, 'access_token', 'created_at'])
-          .where('id', '=', orderId)
-          .executeTakeFirst()
-        if (row === undefined) return undefined
-        const lines = await trx
-          .selectFrom('order_items')
-          .select([
-            'article_id as articleId',
-            'variant_id as variantId',
-            'article_name as articleName',
-            'variant_name as variantName',
-            'supplier_article_number as supplierArticleNumber',
-            'quantity',
-            (eb) => eb('price_cents', '+', eb.ref('prompt_price_cents')).as('unitPriceCents'),
-            'print_image_id as printImageId',
-            'print_template_width_mm as printTemplateWidthMm',
-            'print_template_height_mm as printTemplateHeightMm',
-            'document_format_width_mm as documentFormatWidthMm',
-            'document_format_height_mm as documentFormatHeightMm',
-            'document_format_margin_bottom_mm as documentFormatMarginBottomMm',
-            'spod_hotspot as spodHotspot',
-          ])
-          .where('order_id', '=', orderId)
-          .orderBy('position')
-          .execute()
-        return {
-          ...toPayableOrder(row),
-          accessToken: row.access_token,
-          orderDate: berlinDate(row.created_at),
-          lines,
-        }
-      }),
+      read(db, (trx) => storedOrder(trx, orderId)),
 
     /**
      * One order as the admin timeline shows it, without an ownership rule and never with its
@@ -681,6 +650,57 @@ export function lockOrder(trx: Transaction<Tables>, orderId: number) {
     .where('id', '=', orderId)
     .forNoKeyUpdate()
     .executeTakeFirst()
+}
+
+/** The whole stored order, read in the caller's transaction: the paid transition renders the
+ * confirmation mail from it, also for a free order placed in that same, uncommitted transaction. */
+export async function storedOrder(
+  trx: Transaction<Tables>,
+  orderId: number,
+): Promise<StoredOrder | undefined> {
+  const row = await trx
+    .selectFrom('orders')
+    .select([
+      ...payableColumns,
+      'access_token',
+      'created_at',
+      'subtotal_cents',
+      'shipping_cost_cents',
+      'discount_cents',
+    ])
+    .where('id', '=', orderId)
+    .executeTakeFirst()
+  if (row === undefined) return undefined
+  const lines = await trx
+    .selectFrom('order_items')
+    .select([
+      'article_id as articleId',
+      'variant_id as variantId',
+      'article_name as articleName',
+      'variant_name as variantName',
+      'supplier_article_number as supplierArticleNumber',
+      'quantity',
+      (eb) => eb('price_cents', '+', eb.ref('prompt_price_cents')).as('unitPriceCents'),
+      'print_image_id as printImageId',
+      'print_template_width_mm as printTemplateWidthMm',
+      'print_template_height_mm as printTemplateHeightMm',
+      'document_format_width_mm as documentFormatWidthMm',
+      'document_format_height_mm as documentFormatHeightMm',
+      'document_format_margin_bottom_mm as documentFormatMarginBottomMm',
+      'spod_hotspot as spodHotspot',
+    ])
+    .where('order_id', '=', orderId)
+    .orderBy('position')
+    .execute()
+  return {
+    ...toPayableOrder(row),
+    accessToken: row.access_token,
+    orderDate: berlinDate(row.created_at),
+    subtotalCents: row.subtotal_cents,
+    shippingCostCents: row.shipping_cost_cents,
+    discountCents: row.discount_cents,
+    lines,
+  }
 }
 
 /** Appends one event to the order's history, inside the transaction of the transition it describes. */
