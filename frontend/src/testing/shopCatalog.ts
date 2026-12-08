@@ -208,7 +208,7 @@ export function createShopPrompt(overrides: Partial<PromptDto> = {}): PromptDto 
     category: { id: 10, name: 'Portraits', position: 1 },
     subcategory: null,
     exampleImageFilename: null,
-    llm: null,
+    llm: 'fal-ai/nano-banana-2/edit',
     price: null,
     ...overrides,
   }

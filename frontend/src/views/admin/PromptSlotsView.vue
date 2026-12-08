@@ -45,7 +45,7 @@ const {
   fieldErrors: slotVariantFieldErrors,
   generalError: slotVariantGeneralError,
   clearErrors: clearSlotVariantErrors,
-} = useFormErrors<'slot' | 'name' | 'prompt' | 'description' | 'llm'>()
+} = useFormErrors<'slot' | 'name' | 'prompt' | 'description'>()
 
 async function reloadPromptSlots() {
   await Promise.all([promptSlotsStore.fetchSlots(), promptSlotsStore.fetchSlotVariants()])
@@ -55,14 +55,11 @@ async function reloadPromptSlots() {
  * Where a field error of a rejected slot-variant write is shown. `slotId` carries the slot that
  * does not exist, which is a `400` field error rather than a `404`.
  */
-const VARIANT_FIELD_ERROR_TARGETS: Array<
-  [string, 'slot' | 'name' | 'prompt' | 'description' | 'llm']
-> = [
+const VARIANT_FIELD_ERROR_TARGETS: Array<[string, 'slot' | 'name' | 'prompt' | 'description']> = [
   ['slotId', 'slot'],
   ['name', 'name'],
   ['prompt', 'prompt'],
   ['description', 'description'],
-  ['llm', 'llm'],
 ]
 
 const {
@@ -345,7 +342,6 @@ onMounted(async () => {
       :name-error="slotVariantFieldErrors.name ?? null"
       :prompt-error="slotVariantFieldErrors.prompt ?? null"
       :description-error="slotVariantFieldErrors.description ?? null"
-      :llm-error="slotVariantFieldErrors.llm ?? null"
       :general-error="slotVariantGeneralError"
       @save="saveSlotVariant"
       @delete="deleteSelectedSlotVariant"

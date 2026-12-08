@@ -54,7 +54,7 @@ export function createGeneratorModule({
   db: Kysely<Tables>
   settings: Pick<Settings['generator'], 'dummyMode' | 'apiKey'>
   articleCatalog: Pick<ArticleCatalog, 'printFormats'>
-  promptCatalog: Pick<PromptCatalog, 'composedText'>
+  promptCatalog: Pick<PromptCatalog, 'generationPrompt'>
   accounts: Pick<AccountDirectory, 'findByIds' | 'findByEmail'>
   orders: Pick<Orders, 'paidOrderCounts'>
   carts: Pick<CartModule, 'activeCartItemCounts'>

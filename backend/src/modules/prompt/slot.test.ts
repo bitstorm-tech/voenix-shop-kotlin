@@ -156,7 +156,6 @@ describe('the slot-variant routes', () => {
       name: ' Meadow ',
       prompt: '  in a meadow  ',
       description: '   ',
-      llm: ' gpt-image-1 ',
     })
     expect(response.status).toBe(201)
     expect(response.headers.get('Location')).toBe('/api/admin/prompts/slot-variants/1')
@@ -167,7 +166,6 @@ describe('the slot-variant routes', () => {
       name: 'Meadow',
       prompt: 'in a meadow',
       description: null,
-      llm: 'gpt-image-1',
       assignedPromptCount: 0,
     })
     await created('/slot-variants', { slotId: 1, name: 'Watercolor', prompt: 'in watercolor' })
@@ -185,7 +183,6 @@ describe('the slot-variant routes', () => {
           name: 'Oil paint',
           prompt: 'in oil paint',
           description: 'Thick',
-          llm: null,
         }),
       ),
     ).toEqual({
@@ -195,7 +192,6 @@ describe('the slot-variant routes', () => {
       name: 'Oil paint',
       prompt: 'in oil paint',
       description: 'Thick',
-      llm: null,
       assignedPromptCount: 0,
     })
     expect((await call('DELETE', '/slot-variants/3')).status).toBe(204)

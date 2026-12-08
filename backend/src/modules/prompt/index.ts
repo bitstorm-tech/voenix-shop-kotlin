@@ -71,5 +71,6 @@ export function createPromptModule({
   }
 }
 
+export { IMAGE_MODELS, type ImageModel } from './schema'
 export type PromptModule = ReturnType<typeof createPromptModule>
 export type PromptCatalog = PromptModule['promptCatalog']

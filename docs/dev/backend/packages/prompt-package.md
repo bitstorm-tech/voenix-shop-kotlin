@@ -126,7 +126,7 @@ const prompts = createPromptModule({
   exampleImages: images.exampleImages,
 })
 app.route('/', prompts.routes)
-// later: createGeneratorModule({ …, composedText: prompts.promptCatalog.composedText })
+// later: createGeneratorModule({ …, promptCatalog: prompts.promptCatalog })
 //        createCartModule({ …, promptPrices: prompts.promptCatalog.findSalesGrossPriceCents })
 ```
 
@@ -141,8 +141,9 @@ The exported surface of `index.ts`:
 | --- | --- |
 | `createPromptModule({ db, priceCatalog, exampleImages })` | the factory |
 | `.routes` | `GET /api/prompts` and the admin tree under `/api/admin/prompts` |
-| `.promptCatalog.composedText(promptId)` | `Promise<string \| null>` |
+| `.promptCatalog.generationPrompt(promptId)` | `Promise<{ text, model } \| null>` |
 | `.promptCatalog.findSalesGrossPriceCents(promptIds)` | `Promise<Map<number, number>>`, takes any `Iterable<number>` |
+| `IMAGE_MODELS`, `ImageModel` | the image models a prompt can name in `llm` |
 | types | `PromptModule`, `PromptCatalog` |
 
 `index.ts` installs `requireAdminOrToken` once on the admin sub-app and mounts the four
@@ -162,7 +163,7 @@ a relative `Location` header; the four groups that have a delete answer it with
 | Route | Operations | Answer |
 | --- | --- | --- |
 | `/api/admin/prompts/slots` | list, get, create, update, delete | `{id, name, position, variantCount}` in `(position, id)` order |
-| `/api/admin/prompts/slot-variants` | list, get, create, update, delete | `{id, slotId, slotName, name, prompt, description, llm, assignedPromptCount}` in slot order, then by name |
+| `/api/admin/prompts/slot-variants` | list, get, create, update, delete | `{id, slotId, slotName, name, prompt, description, assignedPromptCount}` in slot order, then by name |
 | `/api/admin/prompts/categories` | + reorder (`PUT /order`) | `{id, name, position, active}` in `(position, id)` order |
 | `/api/admin/prompts/subcategories` | + reorder (`PUT /order`) | `{id, categoryId, name, description, position, active}` in category order, then own position |
 | `/api/admin/prompts` | list, get, create, update, reorder (`PUT /order`), example-image pre-upload | list rows and the full prompt, both flat, in `(position, id)` order |
@@ -226,7 +227,7 @@ those of the Kotlin `validate()` methods.
 | --- | --- |
 | `slotInput` | `name`: required, at most 255 characters, trimmed |
 | `slotVariantInput` | `slotId`: required, positive; plus the fields of `slotVariantUpdate` |
-| `slotVariantUpdate` | `name` (255) and `prompt` (10,000): required, trimmed; `description` (1000) and `llm` (255): optional, blank means `null`. No `slotId` |
+| `slotVariantUpdate` | `name` (255) and `prompt` (10,000): required, trimmed; `description` (1000): optional, blank means `null`. No `slotId` |
 | `categoryInput` | `name`: required, at most 200 characters; `active`: default `true` |
 | `subcategoryInput` | `categoryId`: required, positive; `name` (200); `description` (1000), optional; `active`: default `true` |
 | `reorderInput` | `sourceId`, `targetId`: required, positive, different (`TargetId must be different from SourceId`) |
@@ -241,7 +242,8 @@ those of the Kotlin `validate()` methods.
 | `categoryId` | required, positive | |
 | `subcategoryId` | optional, positive | missing means `null` |
 | `slotVariantIds` | required, may be empty, every id positive | duplicates removed |
-| `exampleImageFilename`, `llm` | optional, at most 255 characters | trimmed, blank means `null` |
+| `exampleImageFilename` | optional, at most 255 characters | trimmed, blank means `null` |
+| `llm` | optional, one of `IMAGE_MODELS` | missing means `fal-ai/nano-banana-2/edit` |
 | `active`, `archived` | optional booleans | default `false` |
 | `price` | required (`Price is required`), then the pricing module's `priceInput` | its errors are reported as `price.<field>` |
 
@@ -293,13 +295,13 @@ is deliberate:
 { "title": "  Watercolor portrait  ", "promptText": "Paint it.\n",
   "categoryId": 3, "subcategoryId": 7, "slotVariantIds": [12, 9, 12],
   "exampleImageFilename": "6f1c….webp",
-  "llm": "  gpt-image-1  ", "active": true, "archived": false,
+  "llm": "openai/gpt-image-2.6/sunburst/edit", "active": true, "archived": false,
   "price": { "purchaseVatId": 1, "salesVatId": 1, "salesTotalInputCents": 499 } }
 
 // 201 Created, Location: /api/admin/prompts/42
 { "id": 42, "position": 8, "title": "Watercolor portrait",
   "promptText": "Paint it.\n", "categoryId": 3, "subcategoryId": 7,
-  "exampleImageFilename": "6f1c….webp", "llm": "gpt-image-1", "active": true,
+  "exampleImageFilename": "6f1c….webp", "llm": "openai/gpt-image-2.6/sunburst/edit", "active": true,
   "archived": false, "slotVariantIds": [9, 12],
   "price": { "id": 77, "…": "the complete calculated price" } }
 ```
@@ -308,7 +310,7 @@ is deliberate:
    out, under the same field name;
 2. `slotVariantIds` comes back deduplicated and sorted. Repeating an id asks for
    the same thing twice, which is not a mistake to reject;
-3. `title` and `llm` are stored trimmed, while `promptText` keeps its whitespace
+3. `title` is stored trimmed, while `promptText` keeps its whitespace
    **verbatim**: the composed generation text trims when it reads, so the
    stored text stays what the author typed;
 4. `position` is response-only.
@@ -410,7 +412,7 @@ handler applies but the absence of `requireAdmin` around it.
 [ { "id": 1, "position": 1, "title": "Watercolor portrait",
     "category":    { "id": 1, "name": "Portraits", "position": 1 },
     "subcategory": { "id": 2, "name": "Adults",    "position": 2 },
-    "exampleImageFilename": "6f1b0f34-….webp", "llm": "gpt-image-1",
+    "exampleImageFilename": "6f1b0f34-….webp", "llm": "openai/gpt-image-2.6/sunburst/edit",
     // 4,99 € with 20 % off, so the customer pays 3,99 €
     "price": { "salesTotalNet": 335, "salesTotalGross": 399,
                "salesTotalTax": 64,  "regularSalesTotalGross": 499,
@@ -446,12 +448,12 @@ Four rules decide what the answer contains:
 stores a reference to, and nothing else:
 
 ```ts
-composedText: (promptId: number) => Promise<string | null>
+generationPrompt: (promptId: number) => Promise<{ text: string; model: ImageModel } | null>
 findSalesGrossPriceCents: (promptIds: Iterable<number>) => Promise<Map<number, number>>
 ```
 
-`composedText` is what the generator sends to the image model: the prompt's own
-text followed by the text of every slot variant the prompt is mapped to,
+`generationPrompt` is what the generator sends: the prompt's image model (`llm`)
+and its text, the prompt's own text followed by the text of every slot variant the prompt is mapped to,
 ordered `(slot.position, slot.id, variant.name, variant.id)` and joined by a
 **blank line**:
 
@@ -468,6 +470,18 @@ the trimming. Every part is trimmed, blank variant texts drop out, and the
 answer is `null` when the prompt is unknown, inactive, archived, or has a blank
 text: one absent case rather than four, because a caller can do exactly one
 thing about any of them.
+
+### The image model
+
+A prompt's `llm` names the fal.ai model that generates its images, by its fal
+model id: `fal-ai/nano-banana-2/edit` (the default) or `openai/gpt-image-2.6/sunburst/edit`. The list is
+`IMAGE_MODELS` in `schema.ts`; the request body accepts nothing else, and a
+`CHECK` in `V50__prompt_image_model.sql` holds the same list. The model is
+chosen per prompt, not per slot variant: one generation calls one model, and a
+prompt combines variants of several slots. Until V50 `llm` was free text nobody
+read, on prompts and slot variants alike; the variants' column is gone. How
+each model is called is the generator's business
+([generator](generator-package.md#dummy-mode-and-the-falai-adapter)).
 
 `findSalesGrossPriceCents` is what the cart asks before it snapshots a line. A
 prompt is in the answer while it is active, not archived, and linked to a price
@@ -643,7 +657,7 @@ image module on a temporary directory, and calls `testApp(module.routes)`.
 | [`slot.test.ts`](../../../../backend/src/modules/prompt/slot.test.ts) | One happy path per slot and variant route, the gapped append, case-insensitive and cross-slot duplicates, the unknown slot field error, both in-use deletes, concurrent creates appending `1..n`, and concurrent case-variant creates leaving one row and one `409` |
 | [`category.test.ts`](../../../../backend/src/modules/prompt/category.test.ts) | One happy path per category and subcategory route, compaction, the reorder answers, the cross-category move, the two `categoryId` field errors, the in-use deletes, concurrent creates and case-variant races, two serialized reorders, the refused gap, a rotation committed outside the anchor that makes the reorder lose at `COMMIT`, and a category reorder next to a subcategory move |
 | [`prompt.test.ts`](../../../../backend/src/modules/prompt/prompt.test.ts) | Create, list, get, update, and the absent delete; both price-atomicity directions; the three reference field errors; the price linked on update; the reorder answer, `404`, the refused gap, the lost `COMMIT`, and creates next to reorders; the pre-upload's three answers; the malformed, unknown, and vanished names; the shared file kept and the last reference deleted |
-| [`storefront.test.ts`](../../../../backend/src/modules/prompt/storefront.test.ts) | The whole storefront document without `promptText`, the visibility matrix, the order with and without the filter, blank and invalid `categoryId`, `price: null`, a VAT change; `composedText` ordering (slot ids against positions), trimming, joining, the four `null` cases, the deactivated category; `findSalesGrossPriceCents` with a discount, a `0` price, the ineligible ids, and an empty input |
+| [`storefront.test.ts`](../../../../backend/src/modules/prompt/storefront.test.ts) | The whole storefront document without `promptText`, the visibility matrix, the order with and without the filter, blank and invalid `categoryId`, `price: null`, a VAT change; `generationPrompt` ordering (slot ids against positions), trimming, joining, the four `null` cases, the deactivated category; `findSalesGrossPriceCents` with a discount, a `0` price, the ineligible ids, and an empty input |
 
 The platform cases (`401`/`403` on the admin tree, CSRF, malformed bodies, the
 body limit) are pinned once in `src/platform/**/*.test.ts`.

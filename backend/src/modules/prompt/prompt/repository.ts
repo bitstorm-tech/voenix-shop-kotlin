@@ -5,7 +5,7 @@ import { executePostgresWrite } from '@/platform/db/postgres-write'
 import { conflict, invalid, notFound, ok, type OperationResult } from '@/platform/operation'
 import { lockCategories, lockSequence, moved, rewritePositions } from '../ordering'
 import type { PromptInput } from './service'
-import '../schema'
+import type { ImageModel } from '../schema'
 
 /** The stored admin representation of a prompt; the service adds the calculated price. */
 export interface StoredPrompt {
@@ -19,7 +19,7 @@ export interface StoredPrompt {
   /** Deduplicated and ascending, whatever order a request sent. */
   slotVariantIds: number[]
   exampleImageFilename: string | null
-  llm: string | null
+  llm: ImageModel
   active: boolean
   archived: boolean
   priceId: number | null
@@ -35,7 +35,7 @@ export interface StoredListRow {
   subcategoryId: number | null
   subcategoryName: string | null
   exampleImageFilename: string | null
-  llm: string | null
+  llm: ImageModel
   active: boolean
   archived: boolean
   priceId: number | null
@@ -56,7 +56,7 @@ export interface StoredPublicRow {
   category: CategoryReference
   subcategory: CategoryReference | null
   exampleImageFilename: string | null
-  llm: string | null
+  llm: ImageModel
   priceId: number | null
 }
 
@@ -372,7 +372,11 @@ export function createPromptRepository(db: Kysely<Tables>, priceCatalog: PriceCa
           .leftJoin('prompt_slot_variant_mappings as mapping', 'mapping.prompt_id', 'prompt.id')
           .leftJoin('prompt_slot_variants as variant', 'variant.id', 'mapping.slot_variant_id')
           .leftJoin('prompt_slots as slot', 'slot.id', 'variant.slot_id')
-          .select(['prompt.prompt_text as promptText', 'variant.prompt as variantText'])
+          .select([
+            'prompt.prompt_text as promptText',
+            'prompt.llm',
+            'variant.prompt as variantText',
+          ])
           .where('prompt.id', '=', promptId)
           .where('prompt.active', '=', true)
           .where('prompt.archived', '=', false)
@@ -386,6 +390,7 @@ export function createPromptRepository(db: Kysely<Tables>, priceCatalog: PriceCa
       if (first === undefined) return undefined
       return {
         promptText: first.promptText,
+        model: first.llm,
         variantTexts: rows.flatMap((row) => (row.variantText === null ? [] : [row.variantText])),
       }
     },

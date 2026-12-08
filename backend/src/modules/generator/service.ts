@@ -25,7 +25,7 @@ export type GeneratorService = ReturnType<typeof createGeneratorService>
 
 /**
  * The order of one generation after the upload was checked: a read-only balance check, the
- * article's print format, the prompt text, an atomic upfront coin deduction, and then the provider
+ * article's print format, the prompt text and model, an atomic upfront coin deduction, and then the provider
  * call — refunding the coin if the provider fails or throws. A visitor without coins is told so
  * before anything is looked up; an unknown article or prompt spends nothing; concurrent requests
  * with one coin left can never trigger multiple paid provider calls; and nobody pays for an image
@@ -40,7 +40,7 @@ export function createGeneratorService({
 }: {
   coins: MagicCoins
   articleCatalog: Pick<ArticleCatalog, 'printFormats'>
-  promptCatalog: Pick<PromptCatalog, 'composedText'>
+  promptCatalog: Pick<PromptCatalog, 'generationPrompt'>
   generateImage: ImageGenerator
   logger: Logger
 }) {
@@ -63,12 +63,12 @@ export function createGeneratorService({
       if ((await coins.readBalance(owner)) < GENERATION_COST) return { kind: 'insufficientCoins' }
       const ratio = (await articleCatalog.printFormats([upload.articleId])).get(upload.articleId)
       if (ratio === undefined) return { kind: 'articleUnavailable' }
-      const prompt = await promptCatalog.composedText(upload.promptId)
+      const prompt = await promptCatalog.generationPrompt(upload.promptId)
       if (prompt === null) return { kind: 'promptUnavailable' }
       if (!(await coins.spend(owner))) return { kind: 'insufficientCoins' }
       let generated: RawImage | null
       try {
-        generated = await generateImage(upload.image, prompt, ratio)
+        generated = await generateImage(upload.image, prompt.text, ratio, prompt.model)
       } catch (error) {
         await refund(owner)
         throw error

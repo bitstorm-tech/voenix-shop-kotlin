@@ -127,7 +127,6 @@ const portraitVariant: AdminPromptSlotVariantDto = {
   name: 'Portrait',
   prompt: 'portrait prompt',
   description: null,
-  llm: null,
   assignedPromptCount: 0,
 }
 
@@ -138,7 +137,6 @@ const assignedOilVariant: AdminPromptSlotVariantDto = {
   name: 'Oil',
   prompt: 'oil prompt',
   description: 'Painterly style',
-  llm: 'gpt-image',
   assignedPromptCount: 2,
 }
 
@@ -273,7 +271,6 @@ describe('PromptSlotsView', () => {
       'Name',
       'Prompt',
       'Description',
-      'LLM',
       'Assigned',
       'Actions',
     ])
@@ -411,7 +408,6 @@ describe('PromptSlotsView', () => {
         name: payload.name,
         prompt: payload.prompt,
         description: payload.description ?? null,
-        llm: payload.llm ?? null,
         assignedPromptCount: 0,
       }),
     )
@@ -422,7 +418,6 @@ describe('PromptSlotsView', () => {
     await setFieldValue('#prompt-slot-variant-name', '  Landscape  ')
     await setFieldValue('#prompt-slot-variant-prompt', '  landscape prompt  ')
     await setFieldValue('#prompt-slot-variant-description', '   ')
-    await setFieldValue('#prompt-slot-variant-llm', '   ')
     await submitFieldForm('#prompt-slot-variant-name')
 
     expect(mocks.storeState.createSlotVariant).toHaveBeenCalledWith({
@@ -430,7 +425,6 @@ describe('PromptSlotsView', () => {
       name: 'Landscape',
       prompt: 'landscape prompt',
       description: null,
-      llm: null,
     })
     expect(mocks.toast).toHaveBeenCalledWith({
       title: 'Prompt slot variant created',

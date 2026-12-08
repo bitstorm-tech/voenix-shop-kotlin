@@ -1,13 +1,15 @@
 import { isIPv4, isIPv6 } from 'node:net'
 import { z } from 'zod'
+import type { PrintAspectRatio } from '@/modules/article'
 import { inspectImageBytes } from '@/modules/image'
+import type { ImageModel } from '@/modules/prompt'
 import type { Fetch } from '@/platform/fetch'
 import { errorDetails, type Logger } from '@/platform/logging'
 import type { BackgroundRemover, ImageGenerator, RawImage } from './image-generator'
 import { MAX_IMAGE_BYTES } from './upload'
 
-/** The generation endpoint. Not configurable, so no test can reach the real one. */
-export const FAL_EDIT_URL = 'https://fal.run/fal-ai/nano-banana-2/edit'
+/** The generation endpoint of a model. Only the fixed models exist, so no test can reach a real one. */
+export const falEditUrl = (model: ImageModel) => `https://fal.run/${model}`
 
 /** fal.ai's background removal (Bria RMBG 2.0, $0.018 per image). Not configurable either. */
 export const FAL_BACKGROUND_REMOVAL_URL = 'https://fal.run/fal-ai/bria/background/remove'
@@ -36,13 +38,33 @@ interface FalDependencies {
   logger: Logger
 }
 
-/** The generation call of the editor: the upload and the composed prompt to `nano-banana-2/edit`. */
+/** GPT Image has no ratio field; its presets in the article's two print formats. */
+const GPT_IMAGE_SIZES: Record<PrintAspectRatio, string> = {
+  '16:9': 'landscape_16_9',
+  '1:1': 'square_hd',
+}
+
+/** Each model's request body: they share `image_urls`, `prompt` and `num_images`, not the size. */
+const GENERATION_BODIES: Record<ImageModel, (aspectRatio: PrintAspectRatio) => object> = {
+  'fal-ai/nano-banana-2/edit': (aspectRatio) => ({ aspect_ratio: aspectRatio }),
+  'openai/gpt-image-2.6/sunburst/edit': (aspectRatio) => ({
+    image_size: GPT_IMAGE_SIZES[aspectRatio],
+    quality: 'high',
+  }),
+}
+
+/** The generation call of the editor: the upload and the composed prompt to the prompt's model. */
 export function createFalImageGenerator(dependencies: FalDependencies): ImageGenerator {
   const call = falCall(dependencies, 'generation')
-  return (image, prompt, aspectRatio) =>
+  return (image, prompt, aspectRatio, model) =>
     call(
-      FAL_EDIT_URL,
-      { image_urls: [dataUri(image)], prompt, num_images: 1, aspect_ratio: aspectRatio },
+      falEditUrl(model),
+      {
+        image_urls: [dataUri(image)],
+        prompt,
+        num_images: 1,
+        ...GENERATION_BODIES[model](aspectRatio),
+      },
       (answer) => generationAnswer.parse(answer).images[0],
     )
 }

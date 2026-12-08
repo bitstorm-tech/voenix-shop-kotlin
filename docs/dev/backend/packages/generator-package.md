@@ -38,7 +38,8 @@ or reject and permanently block the account.
 
 What the module borrows from elsewhere:
 
-- the prompt text comes from the prompt module's `promptCatalog.composedText`;
+- the prompt text and its image model come from the prompt module's
+  `promptCatalog.generationPrompt`;
 - the shape the image must have comes from the article module's
   `articleCatalog.printFormats`: a mug is printed wide (`16:9`), a SPOD article
   square (`1:1`);
@@ -69,7 +70,7 @@ flowchart TB
     Service["service.ts<br/>the order of one generation"]
     Coins["magic-coins.ts<br/>owner rule · balance · spend"]
     Articles["articleCatalog.printFormats"]
-    Prompts["promptCatalog.composedText"]
+    Prompts["promptCatalog.generationPrompt"]
     Port["ImageGenerator<br/>null = no image"]
     Dummy["dummyImageGenerator<br/>dummy mode"]
     Fal["fal.ts<br/>the only fal.ai code"]
@@ -104,7 +105,7 @@ generator/
 |- service.ts             createGeneratorService: the order of one generation; GenerationOutcome
 |- image-generator.ts     RawImage, ALLOWED_IMAGE_CONTENT_TYPES, ImageGenerator, dummyImageGenerator,
 |                         BackgroundRemover, dummyBackgroundRemover
-|- fal.ts                 createFalImageGenerator, createFalBackgroundRemover, FAL_EDIT_URL,
+|- fal.ts                 createFalImageGenerator, createFalBackgroundRemover, falEditUrl,
 |                         FAL_BACKGROUND_REMOVAL_URL: the only code that knows fal.ai
 |- magic-coins.ts         MagicCoinsOwner, magicCoinsOwner (the owner rule), describeOwner,
 |                         createMagicCoins (balance with the initial grant, the atomic spend)
@@ -146,7 +147,7 @@ The exported surface of `index.ts`:
 | `.routes` | `POST /api/generator/generate` and `GET /api/magic-coins/balance` |
 
 The catalogs are typed as `Pick<ArticleCatalog, 'printFormats'>` and
-`Pick<PromptCatalog, 'composedText'>`: the module asks each one question, and a
+`Pick<PromptCatalog, 'generationPrompt'>`: the module asks each one question, and a
 test hands in a plain object with that one function.
 
 Which image generator runs is decided in `index.ts`, once:
@@ -207,9 +208,9 @@ to `service.ts`. The order is a product decision, not an implementation detail:
 1. **Check the upload** (`readGenerationUpload`, including `sharp` format/pixel validation via `validateImageUpload`). A rejected upload never touches the balance.
 2. **Read the balance** (`coins.readBalance(owner) >= 1`, read-only).
 3. **Look up the print format** with `articleCatalog.printFormats([articleId])`.
-4. **Load the prompt** with `promptCatalog.composedText(promptId)`.
+4. **Load the prompt** with `promptCatalog.generationPrompt(promptId)`: its text and its image model.
 5. **Atomically spend one coin** with `coins.spend(owner)` (`INSERT ... ON CONFLICT DO NOTHING` + `UPDATE ... WHERE balance >= 1 RETURNING balance`). If that updates zero rows, immediately answer `insufficientCoins` without calling the provider.
-6. **Generate** through the `ImageGenerator`, in the article's aspect ratio. If the provider returns `null` (`upstreamFailure`) or throws, atomically refund the coin (`coins.refund(owner)`).
+6. **Generate** through the `ImageGenerator`, with the prompt's model and in the article's aspect ratio. If the provider returns `null` (`upstreamFailure`) or throws, atomically refund the coin (`coins.refund(owner)`).
 
 The coin check happens *before* anything is looked up, so a visitor with an
 empty balance is told so instead of being sent looking for a prompt or an
@@ -283,25 +284,34 @@ look for (the image module's `FILE_PART_NAME` precedent).
 
 ## Dummy mode and the fal.ai adapter
 
-`ImageGenerator` is a function type: an image, the composed prompt, and the
-article's ratio go in, an image comes out, and `null` means "the provider did
+`ImageGenerator` is a function type: an image, the composed prompt, the
+article's ratio, and the prompt's image model go in, an image comes out, and `null` means "the provider did
 not deliver an image". Very different failures collapse into that one absent
 case, because the service can do exactly one thing about any of them; the
 *reason* is logged where it is known, inside the adapter.
 
 - **`dummyImageGenerator`** answers the uploaded image unchanged, in its own
-  content type, and ignores the ratio. The coin check and the spend still run.
+  content type, and ignores the ratio and the model. The coin check and the spend still run.
   The point of dummy mode is to avoid provider cost, not to change what the
   endpoint does.
 - **`createFalImageGenerator({ apiKey, fetch, logger })`** posts the upload as a
-  `data:` URI to `https://fal.run/fal-ai/nano-banana-2/edit` with the header
-  `Authorization: Key <key>` and the body
+  `data:` URI to `https://fal.run/<model>` with the header
+  `Authorization: Key <key>`, then downloads the image from the URL the answer
+  names. `<model>` is the prompt's `llm`; the two models share the answer shape
+  and the body's `image_urls`, `prompt` and `num_images`, but not the size:
 
-  ```json
+  ```jsonc
+  // fal-ai/nano-banana-2/edit
   {"image_urls": ["data:image/png;base64,…"], "prompt": "…", "num_images": 1, "aspect_ratio": "16:9"}
+  // openai/gpt-image-2.6/sunburst/edit: no aspect_ratio field, a size preset instead
+  {"image_urls": ["data:image/png;base64,…"], "prompt": "…", "num_images": 1,
+   "image_size": "landscape_16_9", "quality": "high"}
   ```
 
-  then downloads the image from the URL the answer names.
+  GPT Image maps `16:9` to `landscape_16_9` and `1:1` to `square_hd`, and bills
+  by tokens: about $0.05 per image at `quality: "high"` (fal.ai, December 2026).
+  Its `quality` is fixed at `high`; the cheaper levels were not chosen. Both
+  models cost the visitor the same one coin.
 
 Five properties of the adapter are deliberate:
 
@@ -337,11 +347,12 @@ ordinary API call. `fetch` has no separate connect timeout; the Kotlin client's
 generation off.
 
 `aspect_ratio` is not the adapter's decision. It is the article's
-`PrintAspectRatio` (`'16:9' | '1:1'`), written into the request verbatim. The
-article tables' `CHECK` constraints and fal's own enum use the same spellings,
-so nothing between the article table and the provider translates anything.
+`PrintAspectRatio` (`'16:9' | '1:1'`), written into Nano Banana's request
+verbatim. The article tables' `CHECK` constraints and fal's own enum use the
+same spellings, so nothing between the article table and that provider
+translates anything; only GPT Image needs its preset table.
 
-The fal.ai URL is a constant, never a setting: deployments always call fal.ai,
+The fal.ai URL is built from a fixed model list, never a setting: deployments always call fal.ai,
 the adapter tests stub `fetch`, and no configuration mistake can make the
 quality gate spend real money.
 

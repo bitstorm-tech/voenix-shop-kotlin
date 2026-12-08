@@ -30,7 +30,6 @@ export interface AdminPromptSlotVariantDto {
   name: string
   prompt: string
   description: string | null
-  llm: string | null
   assignedPromptCount: number
 }
 
@@ -51,7 +50,6 @@ export interface CreateAdminPromptSlotVariantRequest {
   name: string
   prompt: string
   description?: string | null
-  llm?: string | null
 }
 
 /** The update body of a slot variant. It deliberately carries no `slotId`. */
@@ -59,7 +57,6 @@ export interface UpdateAdminPromptSlotVariantRequest {
   name: string
   prompt: string
   description?: string | null
-  llm?: string | null
 }
 
 export class PromptSlotNotFoundError extends Error {

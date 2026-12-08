@@ -40,7 +40,7 @@ export interface PromptDto {
   category: PromptCategoryDto
   subcategory: PromptCategoryDto | null
   exampleImageFilename: string | null
-  llm: string | null
+  llm: string
   price: PromptPriceDto | null
 }
 

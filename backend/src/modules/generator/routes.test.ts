@@ -55,7 +55,12 @@ const articleCatalog = {
     ),
 }
 const promptCatalog = {
-  composedText: (id: number) => Promise.resolve(id === 1 ? 'Ein Mops im Weltall' : null),
+  generationPrompt: (id: number) =>
+    Promise.resolve(
+      id === 1
+        ? { text: 'Ein Mops im Weltall', model: 'fal-ai/nano-banana-2/edit' as const }
+        : null,
+    ),
 }
 
 const accountsFromDb = () => ({

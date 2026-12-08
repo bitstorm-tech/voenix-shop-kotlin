@@ -20,7 +20,7 @@ describe('promptInput', () => {
     categoryId: 3,
     slotVariantIds: [12, 9, 12],
     exampleImageFilename: '   ',
-    llm: ' gpt-image-1 ',
+    llm: 'openai/gpt-image-2.6/sunburst/edit',
     price: PRICE,
   }
 
@@ -32,7 +32,7 @@ describe('promptInput', () => {
       subcategoryId: null,
       slotVariantIds: [12, 9],
       exampleImageFilename: null,
-      llm: 'gpt-image-1',
+      llm: 'openai/gpt-image-2.6/sunburst/edit',
       active: false,
       archived: false,
       price: { purchaseVatId: 1, salesVatId: 1, salesTotalInputCents: 0 },
@@ -56,7 +56,7 @@ describe('promptInput', () => {
         subcategoryId: -1,
         slotVariantIds: [1, 0],
         exampleImageFilename: 'a'.repeat(256),
-        llm: 'a'.repeat(256),
+        llm: 'gpt-image-1',
         price: { ...PRICE, salesVatId: 0 },
       }),
     ).toEqual({
@@ -66,7 +66,7 @@ describe('promptInput', () => {
       subcategoryId: ['SubcategoryId must be positive'],
       slotVariantIds: ['SlotVariantIds must be positive'],
       exampleImageFilename: ['ExampleImageFilename must be at most 255 characters'],
-      llm: ['Llm must be at most 255 characters'],
+      llm: ['Llm must be one of fal-ai/nano-banana-2/edit, openai/gpt-image-2.6/sunburst/edit'],
       'price.salesVatId': ['Sales VAT id is required'],
     })
     expect(errorsOf(promptInput, { ...valid, position: 9, priceId: 77 })).toEqual({
@@ -107,8 +107,8 @@ describe('slotInput', () => {
 describe('slotVariantInput and slotVariantUpdate', () => {
   test('share the field rules; only the create carries the slot', () => {
     expect(
-      slotVariantInput.parse({ slotId: 2, name: ' Meadow ', prompt: ' in a meadow ', llm: ' ' }),
-    ).toEqual({ slotId: 2, name: 'Meadow', prompt: 'in a meadow', description: null, llm: null })
+      slotVariantInput.parse({ slotId: 2, name: ' Meadow ', prompt: ' in a meadow ' }),
+    ).toEqual({ slotId: 2, name: 'Meadow', prompt: 'in a meadow', description: null })
     expect(errorsOf(slotVariantInput, {})).toEqual({
       slotId: ['Slot id is required'],
       name: ['Name is required'],
@@ -120,13 +120,11 @@ describe('slotVariantInput and slotVariantUpdate', () => {
         name: 'n',
         prompt: 'a'.repeat(10_001),
         description: 'a'.repeat(1001),
-        llm: 'a'.repeat(256),
       }),
     ).toEqual({
       slotId: ['Slot id must be positive'],
       prompt: ['Prompt must be at most 10000 characters'],
       description: ['Description must be at most 1000 characters'],
-      llm: ['LLM must be at most 255 characters'],
     })
     expect(errorsOf(slotVariantUpdate, { slotId: 2, name: 'n', prompt: 'p' })).toEqual({
       slotId: ['Unknown property'],
