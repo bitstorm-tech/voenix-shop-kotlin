@@ -31,13 +31,18 @@ installs Hono's `serveStatic` (from `@hono/bun`) after every module's routes:
 - A request under `/api` is a route: the modules' routes are registered
   earlier and answer first, and the fallback below steps aside for any `/api/`
   path, so an unknown API path is a `404`, never a page.
+- A missing file under `/assets/` is a `404`. After a deployment an open tab
+  still asks for the previous build's chunks; the page as an answer to a script
+  request would fail in the browser in ways the frontend cannot tell from a
+  broken build ([Deployments](deployments.md)).
 - Everything else answers with `index.html`. That is the SPA fallback: a URL
   like `/cart` or `/admin/orders` exists only inside the frontend router, so a
   full page load there must boot the SPA, which then reads the URL itself.
 
-The cache headers mirror the split Vite produces. `index.html` and the service
-worker `sw.js` are the two entry points a deployment replaces, so they must be
-revalidated on every load (`no-cache, no-store`). Everything content-hashed
+The cache headers mirror the split Vite produces. `index.html` is the entry
+point a deployment replaces, so it must be revalidated on every load
+(`no-cache, no-store`). The same holds for `sw.js`, which removes the service
+worker of the former PWA ([Deployments](deployments.md#1-the-shop-is-not-a-pwa)). Everything content-hashed
 (`.js`, `.css`, `.woff2`) may be cached for a year
 (`max-age=31536000, public, immutable`), because a new build produces new file
 names, never new content under an old name. Other files carry no cache header.
@@ -52,7 +57,8 @@ variable *is* set, the directory must contain an `index.html`, or
 full-stack image without a frontend is a broken build, and refusing to start is
 how the mistake surfaces before a customer does.
 [`composition.test.ts`](../../../../backend/src/composition.test.ts) pins
-the fallback, the cache headers, and that the API is not swallowed.
+the fallback, the missing asset, the cache headers, and that the API is not
+swallowed.
 
 ## What the image contains
 
@@ -160,6 +166,9 @@ for why the Kotlin backend's database cannot be reused.
 The backend-only image is built the same way with
 `docker build -f backend/Dockerfile -t voenix-backend .` and run without
 `FRONTEND_DIST_PATH`; it answers `404` outside `/api`.
+
+What a deployment does to the visitors who are in the shop at that moment, on
+Sliplane as on Render, is the subject of [Deployments](deployments.md).
 
 ## Deploying on Render.com
 

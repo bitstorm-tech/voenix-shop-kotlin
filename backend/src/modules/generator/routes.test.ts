@@ -129,6 +129,7 @@ const app = (
     activeCartItemCounts?: (ids: readonly number[]) => Promise<Map<number, number>>
     alertEmails?: readonly string[]
     requestLimit?: number
+    shutdown?: AbortSignal
   } = {},
 ) => {
   const module = createGeneratorModule({
@@ -146,6 +147,7 @@ const app = (
     outbox: emailOutbox(),
     alertEmails: extras.alertEmails ?? [ALERT_EMAIL],
     frontendBaseUrl: FRONTEND_BASE_URL,
+    ...(extras.shutdown === undefined ? {} : { shutdown: extras.shutdown }),
     guestTokens: testAuth.guestTokens,
     rateLimit: createClientIpRateLimiter({
       trustForwardedFor: false,
@@ -295,6 +297,30 @@ describe('POST /api/generator/generate', () => {
     expect(response.status).toBe(502)
     expect(await jsonOf(response)).toEqual({ message: 'Generator API error', errors: {} })
     expect(requested).toEqual(['https://fal.run/fal-ai/nano-banana-2/edit'])
+    expect(await balanceOf(10)).toBe(10)
+  })
+
+  test('a shutdown ends a generation in flight as a 503 to retry, and refunds the coin', async () => {
+    const shutdown = new AbortController()
+    let balanceWhileAsking: number | undefined
+    // The provider never answers by itself: only the signal of its request ends the call.
+    const provider = async (_url: string, init: RequestInit) => {
+      balanceWhileAsking = await balanceOf(10)
+      shutdown.abort()
+      init.signal?.throwIfAborted()
+      return new Response('unreachable')
+    }
+    const target = app(
+      { dummyMode: false, apiKey: 'key' },
+      provider,
+      {},
+      { shutdown: shutdown.signal },
+    )
+    const response = await generate(target, await signedInHeaders({ userId: 10, roles: [] }))
+    expect(response.status).toBe(503)
+    expect(response.headers.get('Retry-After')).toBe('30')
+    expect(await jsonOf(response)).toEqual({ message: 'The service is restarting', errors: {} })
+    expect(balanceWhileAsking).toBe(9)
     expect(await balanceOf(10)).toBe(10)
   })
 

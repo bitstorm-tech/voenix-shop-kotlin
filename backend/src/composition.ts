@@ -37,7 +37,8 @@ const log = createLogger('composition')
  * first (the production module reads a table while it is created, and every module must see the
  * schema it was written for), opens the one pool, and creates every module after the modules it
  * consumes, in the order of the Kotlin `Application.kt` minus the late binding. `start()` starts the
- * three workers; `stop()` ends them and the pool.
+ * three workers; `stop()` ends them and the pool. `interruptRequests()` comes before `stop()` at
+ * shutdown: it ends the requests that would outlast it, the image generations, with their refund.
  *
  * `overrides` is for the composed tests only, and a deployment never sets it: `mollie` replaces the
  * provider adapter with a stub, `fetch` is the one HTTP client the email delivery, the image
@@ -56,6 +57,7 @@ export async function createApplication(
     log.info({ applied: appliedMigrations }, 'Applied database migrations')
   }
   const db = createDatabase(settings.database)
+  const shutdown = new AbortController()
   const fetch = overrides.fetch ?? globalThis.fetch
   const peerAddress = overrides.peerAddress ?? bunPeerAddress
   const rateLimit = (options: { limit: number; windowSeconds: number; globalLimit?: number }) =>
@@ -168,6 +170,7 @@ export async function createApplication(
       }),
       requestRateLimit: rateLimit({ limit: 10, windowSeconds: 60 * 60 }),
       fetch,
+      shutdown: shutdown.signal,
     })
     // Operations looks across the pipeline through the findings of the three owning modules.
     const operations = createOperationsModule({
@@ -231,6 +234,9 @@ export async function createApplication(
         production.worker.start()
         operations.worker.start()
       },
+      interruptRequests: () => {
+        shutdown.abort()
+      },
       stop: async () => {
         await Promise.all([
           email.worker.stop(),
@@ -253,7 +259,9 @@ const CACHED_FOR_A_YEAR = new Set(['.js', '.css', '.woff2'])
 /**
  * Serves the built frontend from `distPath`: a request that matches a file answers with the file,
  * everything else outside `/api` answers `index.html`, the SPA fallback that lets the frontend
- * router read the URL. The cache headers mirror the split Vite produces: `index.html` and the
+ * router read the URL. A missing file under `/assets/` is a `404` instead: after a deployment an
+ * open tab still asks for the previous build's chunks, and the page as an answer to a script request
+ * fails in ways the frontend cannot tell from a broken build. The cache headers mirror the split Vite produces: `index.html` and the
  * service worker `sw.js` are revalidated on every load, content-hashed assets are cached for a year.
  * A dist directory without an `index.html` is a broken full-stack build and refuses to start.
  */
@@ -272,7 +280,8 @@ function serveFrontend(app: Hono, distPath: string): void {
   }
   app.use('*', serveStatic({ root, onFound }))
   const fallback = serveStatic({ root, path: 'index.html', onFound })
-  app.get('*', (c, next) => (c.req.path.startsWith('/api/') ? next() : fallback(c, next)))
+  const isPage = (path: string) => !path.startsWith('/api/') && !path.startsWith('/assets/')
+  app.get('*', (c, next) => (isPage(c.req.path) ? fallback(c, next) : next()))
 }
 
 /** Reads the peer address from Bun's server; falls back to `''` when invoked via `app.request`. */

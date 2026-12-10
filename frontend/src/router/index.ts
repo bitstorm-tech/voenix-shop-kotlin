@@ -1,6 +1,7 @@
 import { START_LOCATION, createRouter, createWebHistory } from 'vue-router'
 import { adminRoutes } from './admin'
 import { authRoutes } from './auth'
+import { handleNewVersions } from './newVersion'
 import { shopRoutes } from './shop'
 import { supplierRoutes } from './supplier'
 import EmptyLayout from '@/layouts/EmptyLayout.vue'
@@ -65,5 +66,7 @@ router.afterEach((to, from) => {
     useCampaignStore().startVisit(to.meta.campaignLanding ? to.path : null)
   }
 })
+
+handleNewVersions(router)
 
 export default router

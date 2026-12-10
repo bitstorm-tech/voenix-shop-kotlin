@@ -58,6 +58,7 @@ the alternatives it beat, are written into the guide of the package it shapes.
 | [Seeding the development catalog](backend/getting-started/seeding-the-development-catalog.md) | How do I get a demo catalog into an empty database? |
 | [Importing catalog data from a legacy backend](backend/getting-started/importing-legacy-catalog-data.md) | How do I copy the real catalog from the live Go backend (or the .NET one) into a database? |
 | [The full-stack image](backend/getting-started/full-stack-image.md) | How is the one container built that serves the backend and the frontend build together, and how is it configured and deployed? |
+| [Deployments](backend/getting-started/deployments.md) | What happens to a visitor who is in the shop while a new version is rolled out, and what keeps it from costing them their work? |
 
 ## Backend: conventions
 
