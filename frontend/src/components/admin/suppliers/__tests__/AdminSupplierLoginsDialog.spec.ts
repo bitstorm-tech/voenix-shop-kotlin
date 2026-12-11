@@ -144,7 +144,9 @@ describe('AdminSupplierLoginsDialog', () => {
     deleteButton!.click()
     await flushPromises()
 
-    expect(dialogText()).toContain('revokes the supplier access of packing@acme.example immediately')
+    expect(dialogText()).toContain(
+      'revokes the supplier access of packing@acme.example immediately',
+    )
 
     document.body
       .querySelector<HTMLButtonElement>('[data-testid="confirm-delete-supplier-login"]')

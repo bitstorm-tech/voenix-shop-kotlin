@@ -1,6 +1,7 @@
 import type { ExampleImages, ImageUpload } from '@/modules/image'
 import type { CalculatedPrice, PriceCatalog, PriceInput } from '@/modules/pricing'
 import { notFound, ok, type OperationResult } from '@/platform/operation'
+import type { ImageModel } from '../schema'
 import type {
   CategoryReference,
   PromptRepository,
@@ -18,7 +19,7 @@ export interface PromptInput {
   subcategoryId: number | null
   slotVariantIds: number[]
   exampleImageFilename: string | null
-  llm: string | null
+  llm: ImageModel
   active: boolean
   archived: boolean
   price: PriceInput
@@ -41,7 +42,7 @@ export type Prompt = Omit<StoredPrompt, 'priceId'> & { price: CalculatedPrice | 
 /** One row of the admin list and of the reorder answer. */
 export type PromptListItem = Omit<StoredListRow, 'priceId'> & { price: PromptPrice | null }
 
-/** One prompt of the storefront list: no prompt text, ever. */
+/** One prompt of the storefront list: no prompt text or model id, ever. */
 export interface PublicPrompt {
   id: number
   position: number
@@ -49,7 +50,6 @@ export interface PublicPrompt {
   category: CategoryReference
   subcategory: CategoryReference | null
   exampleImageFilename: string | null
-  llm: string | null
   price: PromptPrice | null
 }
 
@@ -156,17 +156,20 @@ export function createPromptCatalog({
 }) {
   return {
     /**
-     * The generation text: the prompt's own text, then the text of every slot variant, each
-     * trimmed, blank variants dropped, joined by a blank line. `null` when the prompt is unknown,
-     * inactive, archived, or its text is blank.
+     * What the generator sends: the prompt's image model and its text, the prompt's own text, then
+     * the text of every slot variant, each trimmed, blank variants dropped, joined by a blank line.
+     * `null` when the prompt is unknown, inactive, archived, or its text is blank.
      */
-    composedText: async (promptId: number): Promise<string | null> => {
+    generationPrompt: async (
+      promptId: number,
+    ): Promise<{ text: string; model: ImageModel } | null> => {
       const stored = await repository.composition(promptId)
       if (stored === undefined || stored.promptText.trim() === '') return null
-      return [stored.promptText, ...stored.variantTexts]
-        .map((text) => text.trim())
-        .filter((text) => text !== '')
+      const text = [stored.promptText, ...stored.variantTexts]
+        .map((part) => part.trim())
+        .filter((part) => part !== '')
         .join('\n\n')
+      return { text, model: stored.model }
     },
 
     /**

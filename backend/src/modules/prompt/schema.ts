@@ -7,6 +7,16 @@ import type { Generated } from 'kysely'
  * restricts the delete of the row it points at.
  */
 
+/**
+ * The fal.ai models a prompt can generate with, by their fal model id; the first is the default.
+ * `V50__prompt_image_model.sql` checks the same list.
+ */
+export const IMAGE_MODELS = [
+  'fal-ai/nano-banana-2/edit',
+  'openai/gpt-image-2.6/sunburst/edit',
+] as const
+export type ImageModel = (typeof IMAGE_MODELS)[number]
+
 /** Holds no data: its three rows are the locks of the global position sequences. */
 export interface PromptOrderingTable {
   sequence: 'SLOT' | 'CATEGORY' | 'PROMPT'
@@ -25,7 +35,6 @@ export interface PromptSlotVariantsTable {
   name: string
   prompt: string
   description: string | null
-  llm: string | null
 }
 
 /** Category positions are global and dense. */
@@ -59,7 +68,7 @@ export interface PromptsTable {
   subcategory_id: number | null
   example_image_filename: string | null
   price_id: number | null
-  llm: string | null
+  llm: Generated<ImageModel>
   active: boolean
   archived: boolean
 }

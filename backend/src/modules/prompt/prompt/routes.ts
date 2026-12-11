@@ -11,6 +11,7 @@ import {
   respondResult,
 } from '@/platform/http/respond'
 import { optionalText, reorderInput } from '../fields'
+import { IMAGE_MODELS } from '../schema'
 import type { PromptInput, PromptService } from './service'
 
 /**
@@ -38,7 +39,9 @@ export const promptInput = z.strictObject({
     .refine((ids) => ids.every((id) => id > 0), 'SlotVariantIds must be positive')
     .transform((ids) => [...new Set(ids)]),
   exampleImageFilename: optionalText('ExampleImageFilename', 255),
-  llm: optionalText('Llm', 255),
+  llm: z
+    .enum(IMAGE_MODELS, { error: `Llm must be one of ${IMAGE_MODELS.join(', ')}` })
+    .default(IMAGE_MODELS[0]),
   active: z.boolean({ error: 'Active must be a boolean' }).default(false),
   archived: z.boolean({ error: 'Archived must be a boolean' }).default(false),
   price: z

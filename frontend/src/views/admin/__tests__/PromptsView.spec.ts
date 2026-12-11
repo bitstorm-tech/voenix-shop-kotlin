@@ -23,7 +23,7 @@ const prompt: AdminPromptListItemDto = {
   subcategoryId: null,
   subcategoryName: null,
   exampleImageFilename: null,
-  llm: null,
+  llm: 'fal-ai/nano-banana-2/edit',
   active: true,
   archived: false,
   price: null,

@@ -5,8 +5,9 @@ import {
   createFalBackgroundRemover,
   createFalImageGenerator,
   FAL_BACKGROUND_REMOVAL_URL,
-  FAL_EDIT_URL,
 } from './fal'
+import type { ImageModel } from '@/modules/prompt'
+import type { PrintAspectRatio } from '@/modules/article'
 import type { RawImage } from './image-generator'
 import { MAX_IMAGE_BYTES } from './upload'
 
@@ -23,6 +24,7 @@ const API_KEY = 'secret-key-that-must-never-be-logged'
 const PROVIDER_BODY = 'PROVIDER-SECRET-ECHO'
 const RESULT_URL = 'https://cdn.example.com/result.png'
 const PROMPT = 'Ein Mops im Weltall'
+const NANO_BANANA_URL = 'https://fal.run/fal-ai/nano-banana-2/edit'
 
 let GENERATED_PNG: Uint8Array<ArrayBuffer>
 let GENERATED_WEBP: Uint8Array<ArrayBuffer>
@@ -58,14 +60,20 @@ function harness(
 ) {
   const requests: { url: string; init: RequestInit }[] = []
   const logged: string[] = []
-  const generate = createFalImageGenerator({
+  const generator = createFalImageGenerator({
     apiKey: API_KEY,
     fetch: async (url, init) => {
       requests.push({ url, init })
-      return url === FAL_EDIT_URL ? answerGeneration() : answerDownload(url)
+      return url.startsWith('https://fal.run/') ? answerGeneration() : answerDownload(url)
     },
     logger: pino({ level: 'trace' }, { write: (line: string) => logged.push(line) }),
   })
+  const generate = (
+    image: RawImage,
+    prompt: string,
+    ratio: PrintAspectRatio,
+    model: ImageModel = 'fal-ai/nano-banana-2/edit',
+  ) => generator(image, prompt, ratio, model)
   return { generate, requests, logged }
 }
 
@@ -83,7 +91,7 @@ describe('the fal.ai adapter', () => {
       const body = requests[index]?.init.body
       return typeof body === 'string' ? JSON.parse(body) : body
     }
-    expect(paid?.url).toBe('https://fal.run/fal-ai/nano-banana-2/edit')
+    expect(paid?.url).toBe(NANO_BANANA_URL)
     expect(paid?.init.method).toBe('POST')
     expect(paid?.init.redirect).toBe('manual')
     expect(paid?.init.headers).toEqual({
@@ -104,6 +112,24 @@ describe('the fal.ai adapter', () => {
     expect(logged).toEqual([])
   })
 
+  test('sends GPT Image its own size and quality instead of a ratio', async () => {
+    const { generate, requests } = harness(() => generation())
+    const model = 'openai/gpt-image-2.6/sunburst/edit'
+    for (const ratio of ['16:9', '1:1'] as const) {
+      expect(await generate(upload(), PROMPT, ratio, model)).not.toBeNull()
+    }
+    const bodyOf = (index: number): unknown => JSON.parse(requests[index]?.init.body as string)
+    expect(requests[0]?.url).toBe('https://fal.run/openai/gpt-image-2.6/sunburst/edit')
+    expect(bodyOf(0)).toEqual({
+      image_urls: ['data:image/png;base64,aGVsbG8='],
+      prompt: PROMPT,
+      num_images: 1,
+      image_size: { width: 1376, height: 768 },
+      quality: 'high',
+    })
+    expect(bodyOf(2)).toMatchObject({ image_size: { width: 1024, height: 1024 } })
+  })
+
   test('follows safe HTTPS redirects up to the hop limit', async () => {
     const { generate, requests } = harness(
       () => generation('https://cdn.example.com/hop-1'),
@@ -120,7 +146,7 @@ describe('the fal.ai adapter', () => {
       contentType: 'image/webp',
     })
     expect(requests.map((r) => r.url)).toEqual([
-      FAL_EDIT_URL,
+      NANO_BANANA_URL,
       'https://cdn.example.com/hop-1',
       'https://cdn2.example.com/final.webp',
     ])

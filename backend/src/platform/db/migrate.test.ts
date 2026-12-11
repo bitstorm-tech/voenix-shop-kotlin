@@ -18,10 +18,10 @@ const failureOf = (promise: Promise<unknown>) =>
 describe('migrate', () => {
   test('applies every file in version order to an empty database and nothing on a second run', async () => {
     const applied = await migrate(database.settings)
-    expect(applied).toHaveLength(48)
+    expect(applied).toHaveLength(49)
     expect(applied[0]).toBe('V1__create_countries.sql')
     expect(applied[1]).toBe('V2__create_value_added_taxes.sql')
-    expect(applied.at(-1)).toBe('V49__manual_order_status.sql')
+    expect(applied.at(-1)).toBe('V50__prompt_image_model.sql')
 
     expect(await migrate(database.settings)).toEqual([])
 
@@ -30,8 +30,8 @@ describe('migrate', () => {
       .select('version')
       .orderBy('version')
       .execute()
-    expect(recorded).toHaveLength(48)
-    expect(recorded.at(-1)).toEqual({ version: 49 })
+    expect(recorded).toHaveLength(49)
+    expect(recorded.at(-1)).toEqual({ version: 50 })
     const seeded = await sql<{
       count: number
     }>`SELECT count(*)::int AS count FROM countries`.execute(database.db)

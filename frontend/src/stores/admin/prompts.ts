@@ -34,11 +34,22 @@ export interface AdminPromptListItemDto {
   subcategoryId: number | null
   subcategoryName: string | null
   exampleImageFilename: string | null
-  llm: string | null
+  llm: ImageModel
   active: boolean
   archived: boolean
   price: AdminPromptPriceDto | null
 }
+
+/**
+ * The fal.ai models a prompt can generate with, keyed by the fal model id the backend stores in
+ * `llm` (`IMAGE_MODELS` in `backend/src/modules/prompt/schema.ts`); the first is the default.
+ */
+export const IMAGE_MODEL_LABELS = {
+  'fal-ai/nano-banana-2/edit': 'Nano Banana 2',
+  'openai/gpt-image-2.6/sunburst/edit': 'GPT Image 2.6',
+} as const
+export type ImageModel = keyof typeof IMAGE_MODEL_LABELS
+export const DEFAULT_IMAGE_MODEL: ImageModel = 'fal-ai/nano-banana-2/edit'
 
 /**
  * The admin prompt detail: what get, create, and update answer with.
@@ -60,7 +71,7 @@ export interface AdminPromptDetailDto {
   subcategoryId: number | null
   slotVariantIds: number[]
   exampleImageFilename: string | null
-  llm: string | null
+  llm: ImageModel
   active: boolean
   archived: boolean
   price: AdminPriceDto | null
@@ -74,7 +85,7 @@ export interface AdminPromptDetailDto {
  * to exactly one prompt because its id is only minted while the prompt is written. `price` is
  * required on create *and* on update.
  *
- * `title` and `llm` come back trimmed, `promptText` keeps its whitespace verbatim, and
+ * `title` comes back trimmed, `promptText` keeps its whitespace verbatim, and
  * `slotVariantIds` may be empty and comes back deduplicated rather than rejected.
  */
 export interface SaveAdminPromptRequest {
@@ -84,7 +95,7 @@ export interface SaveAdminPromptRequest {
   subcategoryId: number | null
   slotVariantIds: number[]
   exampleImageFilename: string | null
-  llm: string | null
+  llm: ImageModel
   active: boolean
   archived: boolean
   price: AdminPriceInputDto

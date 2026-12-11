@@ -6,8 +6,10 @@ import { revealFirstFormError } from '@/lib/formErrors'
 import { useAdminPromptCategoriesStore } from '@/stores/admin/promptCategories'
 import { useAdminPromptsStore } from '@/stores/admin/prompts'
 import {
+  DEFAULT_IMAGE_MODEL,
   PromptNotFoundError,
   PromptSaveError,
+  type ImageModel,
   type SaveAdminPromptRequest,
 } from '@/stores/admin/prompts'
 import { useAdminPromptSlotsStore } from '@/stores/admin/promptSlots'
@@ -17,7 +19,7 @@ import { useAdminVatStore } from '@/stores/admin/vat'
 export interface AdminPromptFormState {
   title: string
   promptText: string
-  llm: string
+  llm: ImageModel
   exampleImageFilename: string | null
   categoryId: number | null
   subcategoryId: number | null
@@ -46,9 +48,6 @@ export interface AdminPromptFieldErrors {
 /** The backend's title limit; the editor refuses a longer title before it sends one. */
 export const PROMPT_TITLE_MAX_LENGTH = 255
 
-/** The same cap applies to the model name (`backend/src/modules/prompt/prompt/routes.ts` checks `llm` against 255). */
-export const PROMPT_LLM_MAX_LENGTH = 255
-
 const PROMPT_FIELD_ERROR_KEYS = [
   'title',
   'promptText',
@@ -73,7 +72,7 @@ export function useAdminPromptEdit(promptId: number | null) {
   const form = reactive<AdminPromptFormState>({
     title: '',
     promptText: '',
-    llm: '',
+    llm: DEFAULT_IMAGE_MODEL,
     exampleImageFilename: null,
     categoryId: null,
     subcategoryId: null,
@@ -218,7 +217,7 @@ export function useAdminPromptEdit(promptId: number | null) {
   function fillForm(prompt: Awaited<ReturnType<typeof promptsStore.fetchPrompt>>) {
     form.title = prompt.title
     form.promptText = prompt.promptText
-    form.llm = prompt.llm ?? ''
+    form.llm = prompt.llm
     form.exampleImageFilename = prompt.exampleImageFilename
     form.categoryId = prompt.categoryId
     form.subcategoryId = prompt.subcategoryId
@@ -271,7 +270,7 @@ export function useAdminPromptEdit(promptId: number | null) {
     clearFieldError('promptText')
   }
 
-  function setLlm(value: string) {
+  function setLlm(value: ImageModel) {
     form.llm = value
     clearFieldError('llm')
   }
@@ -413,12 +412,12 @@ export function useAdminPromptEdit(promptId: number | null) {
 
     isSaving.value = true
     try {
-      // `title` and `llm` are stored trimmed, `promptText` verbatim, and a repeated slot variant is
+      // `title` is stored trimmed, `promptText` verbatim, and a repeated slot variant is
       // deduplicated rather than rejected — sending exactly that keeps the answer free of surprises.
       const payload: SaveAdminPromptRequest = {
         title: form.title.trim(),
         promptText: form.promptText,
-        llm: form.llm.trim() === '' ? null : form.llm.trim(),
+        llm: form.llm,
         exampleImageFilename: form.exampleImageFilename,
         categoryId: form.categoryId,
         subcategoryId: form.subcategoryId,

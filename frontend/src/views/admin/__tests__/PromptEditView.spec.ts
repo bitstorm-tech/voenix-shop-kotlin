@@ -68,7 +68,7 @@ const prompt: AdminPromptDetailDto = {
   subcategoryId: 10,
   slotVariantIds: [20, 21],
   exampleImageFilename: '6f1b0f34-1111-4222-8333-444455556666.webp',
-  llm: 'gpt-image-1',
+  llm: 'openai/gpt-image-2.6/sunburst/edit',
   active: true,
   archived: false,
   price: priceDto(),
@@ -126,7 +126,7 @@ function createFetchMock() {
           name: 'Person',
           prompt: 'person',
           description: null,
-          llm: null,
+          llm: 'fal-ai/nano-banana-2/edit',
           assignedPromptCount: 1,
         },
         {
@@ -136,7 +136,7 @@ function createFetchMock() {
           name: 'Pet',
           prompt: 'pet',
           description: null,
-          llm: null,
+          llm: 'fal-ai/nano-banana-2/edit',
           assignedPromptCount: 1,
         },
       ])
@@ -190,7 +190,7 @@ function createNewPromptFetchMock() {
           categoryId: 1,
           subcategoryId: null,
           exampleImageFilename: null,
-          llm: null,
+          llm: 'fal-ai/nano-banana-2/edit',
           active: body.active,
           archived: body.archived,
           slotVariantIds: [],
@@ -761,7 +761,7 @@ describe('PromptEditView', () => {
     wrapper.unmount()
   })
 
-  it('shows a refused llm on its own input and caps its length like the backend', async () => {
+  it('shows a refused image model on its own select', async () => {
     const base = createFetchMock()
     const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       if (input === '/api/admin/prompts/7' && init?.method === 'PUT') {
@@ -769,7 +769,7 @@ describe('PromptEditView', () => {
           jsonResponse(
             {
               message: 'Validation failed',
-              errors: { llm: ['Llm must not exceed 255 characters'] },
+              errors: { llm: ['Llm must be one of the image models'] },
             },
             { status: 400 },
           ),
@@ -779,13 +779,11 @@ describe('PromptEditView', () => {
     })
     const { wrapper } = await mountRoutedEditor(fetchMock)
 
-    expect((wrapper.get('#prompt-llm').element as HTMLInputElement).maxLength).toBe(255)
-
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
     expect(wrapper.findComponent(AdminPromptForm).props('fieldErrors')).toMatchObject({
-      llm: 'Llm must not exceed 255 characters',
+      llm: 'Llm must be one of the image models',
     })
     wrapper.unmount()
   })

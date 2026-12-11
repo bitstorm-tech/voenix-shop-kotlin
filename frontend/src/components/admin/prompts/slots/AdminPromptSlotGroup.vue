@@ -115,13 +115,12 @@ function promptSummary(prompt: string) {
                 <TableHead class="min-w-44">Name</TableHead>
                 <TableHead class="min-w-80">Prompt</TableHead>
                 <TableHead class="min-w-56">Description</TableHead>
-                <TableHead class="w-36">LLM</TableHead>
                 <TableHead class="w-32 text-right">Assigned</TableHead>
                 <TableHead class="w-28 text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              <TableEmpty v-if="variants.length === 0" :colspan="6">No variants yet.</TableEmpty>
+              <TableEmpty v-if="variants.length === 0" :colspan="5">No variants yet.</TableEmpty>
               <template v-else>
                 <TableRow v-for="variant in variants" :key="variant.id">
                   <TableCell class="text-foreground">{{ variant.name }}</TableCell>
@@ -133,9 +132,6 @@ function promptSummary(prompt: string) {
                     :title="variant.description ?? ''"
                   >
                     <span class="line-clamp-2">{{ variant.description || '-' }}</span>
-                  </TableCell>
-                  <TableCell class="whitespace-nowrap text-muted-foreground">
-                    {{ variant.llm || '-' }}
                   </TableCell>
                   <TableCell class="whitespace-nowrap text-right text-muted-foreground">
                     {{ variant.assignedPromptCount }}

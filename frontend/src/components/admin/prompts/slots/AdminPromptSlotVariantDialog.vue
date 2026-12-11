@@ -38,7 +38,6 @@ interface Props {
   nameError?: string | null
   promptError?: string | null
   descriptionError?: string | null
-  llmError?: string | null
   generalError?: string | null
 }
 
@@ -51,7 +50,6 @@ const props = withDefaults(defineProps<Props>(), {
   nameError: null,
   promptError: null,
   descriptionError: null,
-  llmError: null,
   generalError: null,
 })
 
@@ -69,23 +67,20 @@ const emit = defineEmits<{
 const MAX_NAME_LENGTH = 255
 const MAX_PROMPT_LENGTH = 10000
 const MAX_DESCRIPTION_LENGTH = 1000
-const MAX_LLM_LENGTH = 255
 
 interface FormState {
   name: string
   prompt: string
   description: string
-  llm: string
 }
 
 const form = reactive<FormState>({
   name: '',
   prompt: '',
   description: '',
-  llm: '',
 })
 const { fieldErrors, clearFieldErrors } = useFormErrors<
-  'slot' | 'name' | 'prompt' | 'description' | 'llm'
+  'slot' | 'name' | 'prompt' | 'description'
 >()
 
 const isEditMode = computed(() => props.slotVariant !== null)
@@ -109,7 +104,6 @@ const slotErrorMessage = computed(() => fieldErrors.slot ?? props.slotError)
 const nameErrorMessage = computed(() => fieldErrors.name ?? props.nameError)
 const promptErrorMessage = computed(() => fieldErrors.prompt ?? props.promptError)
 const descriptionErrorMessage = computed(() => fieldErrors.description ?? props.descriptionError)
-const llmErrorMessage = computed(() => fieldErrors.llm ?? props.llmError)
 
 /** Variant names are unique case-insensitively across all slots; the edited variant keeps its own. */
 const takenNames = computed(() =>
@@ -122,7 +116,6 @@ function resetForm() {
   form.name = props.slotVariant?.name ?? ''
   form.prompt = props.slotVariant?.prompt ?? ''
   form.description = props.slotVariant?.description ?? ''
-  form.llm = props.slotVariant?.llm ?? ''
   clearFieldErrors()
 }
 
@@ -150,12 +143,6 @@ function updateDescription(value: string | number) {
   emit('clearErrors')
 }
 
-function updateLlm(value: string | number) {
-  form.llm = String(value)
-  fieldErrors.llm = undefined
-  emit('clearErrors')
-}
-
 function validate() {
   clearFieldErrors()
 
@@ -163,7 +150,6 @@ function validate() {
   const trimmedName = form.name.trim()
   const trimmedPrompt = form.prompt.trim()
   const trimmedDescription = form.description.trim()
-  const trimmedLlm = form.llm.trim()
 
   if (!effectiveSlot.value) {
     fieldErrors.slot = 'Slot is required.'
@@ -194,11 +180,6 @@ function validate() {
     ok = false
   }
 
-  if (trimmedLlm.length > MAX_LLM_LENGTH) {
-    fieldErrors.llm = `LLM must be at most ${MAX_LLM_LENGTH} characters.`
-    ok = false
-  }
-
   return ok
 }
 
@@ -211,7 +192,6 @@ function saveSlotVariant() {
     name: form.name.trim(),
     prompt: form.prompt.trim(),
     description: optionalText(form.description),
-    llm: optionalText(form.llm),
   }
 
   // The create decides the slot, the update cannot change it: the body has no `slotId` at all.
@@ -271,18 +251,6 @@ function deleteSlotVariant() {
               :maxlength="MAX_NAME_LENGTH"
               :aria-invalid="nameErrorMessage ? true : undefined"
               @update:model-value="updateName"
-            />
-          </FormField>
-
-          <FormField label="LLM (optional)" for="prompt-slot-variant-llm" :error="llmErrorMessage">
-            <Input
-              id="prompt-slot-variant-llm"
-              :model-value="form.llm"
-              type="text"
-              placeholder="Optional model hint"
-              :maxlength="MAX_LLM_LENGTH"
-              :aria-invalid="llmErrorMessage ? true : undefined"
-              @update:model-value="updateLlm"
             />
           </FormField>
 

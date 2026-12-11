@@ -322,13 +322,12 @@ check_source_has_no_rows \
 check_source_has_no_rows \
   "prompt_slot_variants contains values longer than the target columns allow" \
   "SELECT id FROM voenix.prompt_slot_variants
-   WHERE length(description) > 1000 OR length(llm) > 255;"
+   WHERE length(description) > 1000;"
 check_source_has_no_rows \
   "prompts contains values longer than the target columns allow" \
   "SELECT id FROM voenix.prompts
    WHERE category_id IS NOT NULL
-     AND (length(title) > 255 OR length(example_image_filename) > 255
-       OR length(llm) > 255);"
+     AND (length(title) > 255 OR length(example_image_filename) > 255);"
 
 # The target requires a supplier name.
 check_source_has_no_rows \
@@ -546,7 +545,7 @@ if [[ "$SOURCE_SCHEMA" == "v1" ]]; then
 
   PROMPTS_SELECT="
     SELECT id, ROW_NUMBER() OVER (ORDER BY id), title, COALESCE(prompt_text, ''),
-           category_id, subcategory_id, example_image_filename, price_id, llm,
+           category_id, subcategory_id, example_image_filename, price_id,
            active, archived
     FROM voenix.prompts
     WHERE category_id IS NOT NULL"
@@ -605,7 +604,7 @@ else
 
   PROMPTS_SELECT="
     SELECT id, position, title, prompt_text, category_id, subcategory_id,
-           example_image_filename, price_id, llm, active, archived
+           example_image_filename, price_id, active, archived
     FROM voenix.prompts
     WHERE category_id IS NOT NULL"
 fi
@@ -723,17 +722,18 @@ copy_table "prompt_slots" \
   "prompt_slots" \
   "id, name, position"
 
-# 13. prompt_slot_variants (→ prompt_slots; column renamed to slot_id)
+# 13. prompt_slot_variants (→ prompt_slots; column renamed to slot_id; legacy llm dropped)
 copy_table "prompt_slot_variants" \
-  "SELECT id, slot_type_id, name, prompt, description, llm FROM voenix.prompt_slot_variants" \
+  "SELECT id, slot_type_id, name, prompt, description FROM voenix.prompt_slot_variants" \
   "prompt_slot_variants" \
-  "id, slot_id, name, prompt, description, llm"
+  "id, slot_id, name, prompt, description"
 
-# 14. prompts (→ prompt_categories, prompt_subcategories, prices)
+# 14. prompts (→ prompt_categories, prompt_subcategories, prices; omit legacy free-text llm
+#     so the column default sets the fal.ai image model)
 copy_table "prompts" \
   "$PROMPTS_SELECT" \
   "prompts" \
-  "id, position, title, prompt_text, category_id, subcategory_id, example_image_filename, price_id, llm, active, archived"
+  "id, position, title, prompt_text, category_id, subcategory_id, example_image_filename, price_id, active, archived"
 
 # 15. prompt_slot_variant_mappings (→ prompts, prompt_slot_variants; skipped
 #     prompts take their mappings with them)

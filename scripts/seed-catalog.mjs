@@ -331,7 +331,6 @@ async function seed() {
       categoryId: promptCategory.id,
       subcategoryId: promptSubcategory.id,
       slotVariantIds: [],
-      llm: 'gpt-image-1',
       active: true,
       archived: false,
       price: price(vat.id, 100, prompt.salesTotalCents),

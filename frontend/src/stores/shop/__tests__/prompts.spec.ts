@@ -13,7 +13,6 @@ const PUBLIC_PROMPT_RESPONSE = [
     category: { id: 1, name: 'Portraits', position: 1 },
     subcategory: { id: 2, name: 'Adults', position: 2 },
     exampleImageFilename: '6f1b0f34-1111-4222-8333-444455556666.webp',
-    llm: 'gpt-image-1',
     price: {
       salesTotalNet: 419,
       salesTotalGross: 499,

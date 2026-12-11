@@ -43,7 +43,6 @@ function variant(overrides: Partial<AdminPromptSlotVariantDto> = {}): AdminPromp
     name: 'Portrait',
     prompt: 'portrait prompt',
     description: null,
-    llm: null,
     assignedPromptCount: 0,
     ...overrides,
   }
@@ -68,7 +67,6 @@ describe('admin prompt slots store', () => {
       name: 'Oil',
       prompt: 'oil prompt',
       description: 'Painterly style',
-      llm: 'gpt-image',
       assignedPromptCount: 1,
     })
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -149,14 +147,12 @@ describe('admin prompt slots store', () => {
       name: 'Oil',
       prompt: 'oil prompt',
       description: 'Painterly style',
-      llm: 'gpt-image',
     })
     const updatedVariant = {
       ...createdVariant,
       name: 'Expressive Oil',
       prompt: 'expressive oil prompt',
       description: null,
-      llm: null,
     }
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       if (input === '/api/antiforgery/token') {
@@ -182,13 +178,11 @@ describe('admin prompt slots store', () => {
       name: 'Oil',
       prompt: 'oil prompt',
       description: 'Painterly style',
-      llm: 'gpt-image',
     })
     await store.updateSlotVariant(12, {
       name: 'Expressive Oil',
       prompt: 'expressive oil prompt',
       description: null,
-      llm: null,
     })
     await store.deleteSlotVariant(11)
 
@@ -201,7 +195,6 @@ describe('admin prompt slots store', () => {
         name: 'Oil',
         prompt: 'oil prompt',
         description: 'Painterly style',
-        llm: 'gpt-image',
       }),
     )
     const updateCall = fetchMock.mock.calls.find(
@@ -212,7 +205,6 @@ describe('admin prompt slots store', () => {
         name: 'Expressive Oil',
         prompt: 'expressive oil prompt',
         description: null,
-        llm: null,
       }),
     )
     expect(JSON.parse(String(updateCall?.[1]?.body))).not.toHaveProperty('slotId')

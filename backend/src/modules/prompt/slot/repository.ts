@@ -21,13 +21,12 @@ export interface PromptSlotVariant {
   name: string
   prompt: string
   description: string | null
-  llm: string | null
   /** How many prompts use the variant, which is when its delete is refused. */
   assignedPromptCount: number
 }
 
 /** Every value a variant may change; its slot is not one of them. */
-export type SlotVariantValues = Pick<PromptSlotVariant, 'name' | 'prompt' | 'description' | 'llm'>
+export type SlotVariantValues = Pick<PromptSlotVariant, 'name' | 'prompt' | 'description'>
 
 /** The validated create body of a variant: its values plus the slot it is created in, once. */
 export interface SlotVariantInput extends SlotVariantValues {
@@ -62,7 +61,6 @@ function selectVariants(trx: Transaction<Tables>) {
       'variant.name',
       'variant.prompt',
       'variant.description',
-      'variant.llm',
     ])
     .select((eb) =>
       eb

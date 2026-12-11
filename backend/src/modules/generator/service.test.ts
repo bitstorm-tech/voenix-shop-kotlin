@@ -23,13 +23,13 @@ function harness(generateImage: ImageGenerator) {
       },
     },
     promptCatalog: {
-      composedText: () => {
-        calls.push('composedText')
-        return Promise.resolve('text')
+      generationPrompt: () => {
+        calls.push('generationPrompt')
+        return Promise.resolve({ text: 'text', model: 'openai/gpt-image-2.6/sunburst/edit' })
       },
     },
     generateImage: (...args) => {
-      calls.push('generate')
+      calls.push(`generate ${args[1]} ${args[3]}`)
       return generateImage(...args)
     },
     logger: pino({ level: 'trace' }, { write: (line: string) => logged.push(line) }),
@@ -105,7 +105,11 @@ describe('the order of one generation', () => {
     } finally {
       await sql`ALTER TABLE magic_coins_away RENAME TO magic_coins`.execute(database.db)
     }
-    expect(calls).toEqual(['printFormats', 'composedText', 'generate'])
+    expect(calls).toEqual([
+      'printFormats',
+      'generationPrompt',
+      'generate text openai/gpt-image-2.6/sunburst/edit',
+    ])
     expect(logged.join('\n')).toContain('Magic Coin refund failed for guest owner')
     expect(logged.join('\n')).not.toContain('unlucky')
   })

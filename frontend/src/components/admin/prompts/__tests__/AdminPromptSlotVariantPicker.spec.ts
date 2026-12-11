@@ -39,7 +39,6 @@ function makeVariant(
     name,
     prompt,
     description: null,
-    llm: null,
     assignedPromptCount: 0,
   }
 }

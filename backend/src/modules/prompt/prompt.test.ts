@@ -125,7 +125,7 @@ describe('POST /api/admin/prompts', () => {
         title: '  Portrait  ',
         promptText: '\n  Paint it.  \n',
         slotVariantIds: [3, 2, 3],
-        llm: '  gpt-image-1  ',
+        llm: 'openai/gpt-image-2.6/sunburst/edit',
         exampleImageFilename: '   ',
       }),
     )
@@ -141,7 +141,7 @@ describe('POST /api/admin/prompts', () => {
       subcategoryId: 1,
       slotVariantIds: [2, 3],
       exampleImageFilename: null,
-      llm: 'gpt-image-1',
+      llm: 'openai/gpt-image-2.6/sunburst/edit',
       active: true,
       archived: false,
       price: { id: 2, salesVatId: 1, salesTotalInputCents: 499 },
@@ -215,7 +215,7 @@ describe('GET and PUT /api/admin/prompts', () => {
         subcategoryId: 1,
         subcategoryName: 'Adults',
         exampleImageFilename: null,
-        llm: null,
+        llm: 'fal-ai/nano-banana-2/edit',
         active: true,
         archived: false,
         price: {
@@ -235,7 +235,7 @@ describe('GET and PUT /api/admin/prompts', () => {
         subcategoryId: null,
         subcategoryName: null,
         exampleImageFilename: null,
-        llm: null,
+        llm: 'fal-ai/nano-banana-2/edit',
         active: true,
         archived: false,
         price: {

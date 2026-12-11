@@ -68,11 +68,11 @@ beforeEach(async () => {
 })
 
 describe('GET /api/prompts', () => {
-  test('answers the visible prompts anonymously with nested categories and never a prompt text', async () => {
+  test('answers the visible prompts anonymously with nested categories and never a prompt text or model id', async () => {
     await createPrompt({
       subcategoryId: 2,
       exampleImageFilename: null,
-      llm: 'gpt-image-1',
+      llm: 'openai/gpt-image-2.6/sunburst/edit',
       price: {
         purchaseVatId: 1,
         salesVatId: 1,
@@ -91,7 +91,6 @@ describe('GET /api/prompts', () => {
         category: { id: 1, name: 'Portraits', position: 1 },
         subcategory: { id: 2, name: 'Kids', position: 2 },
         exampleImageFilename: null,
-        llm: 'gpt-image-1',
         price: {
           salesTotalNet: 335,
           salesTotalGross: 399,
@@ -144,7 +143,7 @@ describe('GET /api/prompts', () => {
   })
 })
 
-describe('promptCatalog.composedText', () => {
+describe('promptCatalog.generationPrompt', () => {
   beforeEach(async () => {
     // Slot ids run against their positions, so the order can only come from the positions.
     await sql`INSERT INTO prompt_slots (name, position) VALUES ('Style', 2), ('Background', 1)`.execute(
@@ -160,12 +159,18 @@ describe('promptCatalog.composedText', () => {
       promptText: '  Turn the photo into art.\n',
       slotVariantIds: [1, 2, 3, 4],
     })
-    expect(await catalog().composedText(id)).toBe(
-      'Turn the photo into art.\n\non a beach\n\nbold lines\n\nin watercolor',
-    )
-    expect(await catalog().composedText(await createPrompt({ promptText: 'Alone.' }))).toBe(
-      'Alone.',
-    )
+    expect(await catalog().generationPrompt(id)).toEqual({
+      text: 'Turn the photo into art.\n\non a beach\n\nbold lines\n\nin watercolor',
+      model: 'fal-ai/nano-banana-2/edit',
+    })
+    const alone = await createPrompt({
+      promptText: 'Alone.',
+      llm: 'openai/gpt-image-2.6/sunburst/edit',
+    })
+    expect(await catalog().generationPrompt(alone)).toEqual({
+      text: 'Alone.',
+      model: 'openai/gpt-image-2.6/sunburst/edit',
+    })
   })
 
   test('is null for an unknown, inactive, archived, or textless prompt, but ignores the category flags', async () => {
@@ -176,11 +181,11 @@ describe('promptCatalog.composedText', () => {
       database.db,
     )
     for (const id of [999, inactive, archived, textless]) {
-      expect(await catalog().composedText(id)).toBeNull()
+      expect(await catalog().generationPrompt(id)).toBeNull()
     }
     const hidden = await createPrompt({ categoryId: 2 })
     await sql`UPDATE prompt_categories SET active = FALSE WHERE id = 2`.execute(database.db)
-    expect(await catalog().composedText(hidden)).toBe('Turn the photo into art.')
+    expect((await catalog().generationPrompt(hidden))?.text).toBe('Turn the photo into art.')
   })
 })
 

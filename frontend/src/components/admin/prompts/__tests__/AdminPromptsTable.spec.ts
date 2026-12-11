@@ -14,7 +14,7 @@ function prompt(overrides: Partial<AdminPromptListItemDto> = {}): AdminPromptLis
     subcategoryId: null,
     subcategoryName: null,
     exampleImageFilename: null,
-    llm: null,
+    llm: 'fal-ai/nano-banana-2/edit',
     active: true,
     archived: false,
     price: null,
@@ -152,7 +152,9 @@ describe('AdminPromptsTable', () => {
 
   it('renders the image column instead of the LLM column', () => {
     const wrapper = mountTable({
-      prompts: [prompt({ llm: 'gpt-image-1', exampleImageFilename: 'style.png' })],
+      prompts: [
+        prompt({ llm: 'openai/gpt-image-2.6/sunburst/edit', exampleImageFilename: 'style.png' }),
+      ],
     })
 
     const headers = wrapper.findAll('th').map((header) => header.text())

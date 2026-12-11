@@ -15,7 +15,6 @@ const variantValues = {
     .min(1, 'Prompt is required')
     .max(10_000, 'Prompt must be at most 10000 characters'),
   description: optionalText('Description', 1000),
-  llm: optionalText('LLM', 255),
 }
 
 /** The update body of a variant. It has no `slotId`: a variant never changes its slot. */
