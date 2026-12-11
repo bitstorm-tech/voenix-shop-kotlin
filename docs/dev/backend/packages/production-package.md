@@ -546,10 +546,13 @@ webhook or via the admin's shipment action on the order timeline.
 What a stage already handed out is not taken back: a delivered PDF is in the
 supplier's hotfolder, and a confirmed SPOD order is in production at the
 partner. The admin tells the supplier, or cancels the partner order in the
-Spreadconnect backoffice; the order timeline shows the request as stopped. Only
-a single row already past its start write when the cancellation commits
-finishes that step, so check the timeline of an order cancelled while it was
-being submitted.
+Spreadconnect backoffice; the order timeline shows the request as stopped. SPOD
+submission also re-checks `cancelled_at` right before `createOrder` (after
+design uploads) and right before `confirmOrder`, so a cancellation mid-attempt
+leaves at most an unconfirmed `NEW` partner order (with its id recorded) that
+is never produced. Only a single row already past its final external write when
+the cancellation commits finishes that step, so check the timeline of an order
+cancelled while it was being submitted.
 
 ## Artifact generation
 

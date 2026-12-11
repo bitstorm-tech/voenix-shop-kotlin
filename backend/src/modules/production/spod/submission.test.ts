@@ -409,6 +409,46 @@ describe('the SPOD submission', () => {
     expect(rows[0]?.preparedAt).not.toBeNull()
     expect(rows[1]).toEqual({ orderId: secondOrder, preparedAt: null, attempts: null })
   })
+
+  test('an order cancelled while its designs are uploading is not created or confirmed at SPOD', async () => {
+    const orderId = await order([shirt()])
+    const originalUpload = partner.client.uploadDesign
+    partner.client.uploadDesign = async (access, fileName, png) => {
+      await write(database.db, (trx) => cancelProduction(trx, orderId))
+      return originalUpload(access, fileName, png)
+    }
+
+    await kit.worker.runOnce()
+
+    expect(partner.orders).toEqual([])
+    expect(partner.calls.some((call) => call.startsWith('confirm'))).toBe(false)
+    expect(await spodState()).toMatchObject([
+      { externalReference: null, createState: 'PENDING', code: null, preparedAt: null },
+    ])
+  })
+
+  test('an order cancelled during createOrder keeps the partner id but skips confirmOrder', async () => {
+    const orderId = await order([shirt()])
+    const originalCreate = partner.client.createOrder
+    partner.client.createOrder = async (access, request) => {
+      await write(database.db, (trx) => cancelProduction(trx, orderId))
+      return originalCreate(access, request)
+    }
+
+    await kit.worker.runOnce()
+
+    expect(partner.calls).toContain('create')
+    expect(partner.calls.some((call) => call.startsWith('confirm'))).toBe(false)
+    expect(await spodState()).toMatchObject([
+      {
+        externalReference: 'spod-1',
+        createState: 'CREATED',
+        code: null,
+        remoteState: null,
+        preparedAt: null,
+      },
+    ])
+  })
 })
 
 describe('releasing a quarantined job', () => {

@@ -172,6 +172,19 @@ export function createSpodOrderRepository({
         return true
       }),
 
+    /** Whether the job's production request has been cancelled since the attempt started. */
+    isCancelled: async (jobId: number): Promise<boolean> => {
+      const row = await read(db, (trx) =>
+        trx
+          .selectFrom('production_jobs as j')
+          .innerJoin('production_requests as r', 'r.id', 'j.request_id')
+          .select('r.cancelled_at')
+          .where('j.id', '=', jobId)
+          .executeTakeFirst(),
+      )
+      return row === undefined || row.cancelled_at !== null
+    },
+
     /**
      * Records the bounded code of a failed attempt. A permanent code alerts the operator at most
      * once per job (until an admin releases it): `blocked_alerted_at` is set under a row lock on

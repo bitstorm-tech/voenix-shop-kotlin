@@ -116,39 +116,67 @@ describe('orders.findings', () => {
     ])
   })
 
-  test('reports a paid payment on an admin-cancelled order until it is fully refunded', async () => {
-    const orderId = await seedOrder('PAID')
-    const paymentId = await seedPayment(orderId, 'PAID', minutesAgo(30), minutesAgo(10))
+  test('reports a paid payment on an admin-cancelled order until any refund is recorded, while non-manual mismatches require a full refund', async () => {
+    const manualOrderId = await seedOrder('PAID')
+    const manualPaymentId = await seedPayment(manualOrderId, 'PAID', minutesAgo(30), minutesAgo(10))
+    const mismatchOrderId = await seedOrder('PENDING')
+    const mismatchPaymentId = await seedPayment(
+      mismatchOrderId,
+      'PAID',
+      minutesAgo(25),
+      minutesAgo(5),
+    )
     const { orders } = await orderModuleFor(database.db)
 
     expect(
-      await orders.changeStatus(orderId, 'CANCELLED', { actorId: 1, note: 'Customer withdrew' }),
+      await orders.changeStatus(manualOrderId, 'CANCELLED', {
+        actorId: 1,
+        note: 'Customer withdrew',
+      }),
     ).toEqual({ kind: 'ok', value: { status: 'CANCELLED', paymentCancelled: null } })
 
     expect(await orders.findings(NOW)).toEqual([
       {
         kind: 'PAYMENT_PAID_ORDER_UNPAID',
-        subject: { type: 'PAYMENT', id: paymentId },
-        orderId,
+        subject: { type: 'PAYMENT', id: manualPaymentId },
+        orderId: manualOrderId,
         since: minutesAgo(10),
+        attemptCount: null,
+        lastErrorCode: null,
+      },
+      {
+        kind: 'PAYMENT_PAID_ORDER_UNPAID',
+        subject: { type: 'PAYMENT', id: mismatchPaymentId },
+        orderId: mismatchOrderId,
+        since: minutesAgo(5),
         attemptCount: null,
         lastErrorCode: null,
       },
     ])
 
-    // A partial refund keeps the finding open until the full amount is refunded.
+    // A partial refund closes the finding on a deliberate manual cancellation (work already handed
+    // out or a fee may be retained), while an unintended mismatch stays open until refunded in full.
     await database.db
       .updateTable('payments')
       .set({ refunded_amount_cents: 2000 })
-      .where('id', '=', paymentId)
+      .where('id', 'in', [manualPaymentId, mismatchPaymentId])
       .execute()
-    expect(await orders.findings(NOW)).toHaveLength(1)
+    expect(await orders.findings(NOW)).toEqual([
+      {
+        kind: 'PAYMENT_PAID_ORDER_UNPAID',
+        subject: { type: 'PAYMENT', id: mismatchPaymentId },
+        orderId: mismatchOrderId,
+        since: minutesAgo(5),
+        attemptCount: null,
+        lastErrorCode: null,
+      },
+    ])
 
-    // Once refunded in full, the finding closes on its own.
+    // Once the mismatch is refunded in full, its finding closes too.
     await database.db
       .updateTable('payments')
       .set({ refunded_amount_cents: 4470 })
-      .where('id', '=', paymentId)
+      .where('id', '=', mismatchPaymentId)
       .execute()
     expect(await orders.findings(NOW)).toEqual([])
   })

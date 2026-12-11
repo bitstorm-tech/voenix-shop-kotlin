@@ -307,7 +307,7 @@ what "stuck" means for that table, and nobody tunes them per deployment.
 | Kind | Owner | Subject | Rule (against the scan's `now`) |
 | --- | --- | --- | --- |
 | `PAYMENT_UNRESOLVED` | order | payment | the order is `PENDING`, its current payment is under way (`OPEN`, `PENDING`, `AUTHORIZED`), and was created more than an hour ago |
-| `PAYMENT_PAID_ORDER_UNPAID` | order | payment | the current payment is `PAID`, the order is not, and `refunded_amount_cents < amount_cents` (amount mismatch, or paid on a cancelled order until fully refunded) |
+| `PAYMENT_PAID_ORDER_UNPAID` | order | payment | the current payment is `PAID`, the order is not, and it is still awaiting a refund (`refunded_amount_cents < amount_cents`, or `refunded_amount_cents = 0` on a manual cancellation so partial refunds close it) |
 | `PAYMENT_CHARGEBACK` | order | payment | Mollie reported a chargeback (`charged_back_amount_cents > 0`) |
 | `PRODUCTION_REQUEST_STALLED` | production | request | `processed_at IS NULL` and (older than 15 minutes or 3 attempts) |
 | `JOB_GENERATION_STALLED` | production | job | an SFTP job without its document, and (older than 15 minutes, 3 attempts, or `ITEM_SET_CHANGED`) |

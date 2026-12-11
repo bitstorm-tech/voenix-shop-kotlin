@@ -639,7 +639,7 @@ with `orders`, in one read transaction, oldest payment first:
 | Kind | Rule | `since` |
 | --- | --- | --- |
 | `PAYMENT_UNRESOLVED` | the order is `PENDING`, its payment is under way (`OPEN`, `PENDING`, `AUTHORIZED`), and the payment was created more than an hour before `now`: usually a webhook that never arrived | the payment's `created_at` |
-| `PAYMENT_PAID_ORDER_UNPAID` | the payment is `PAID`, the order is not, and `refunded_amount_cents < amount_cents`: a payment on a `CANCELLED` order (including a paid order cancelled by hand, until refunded in Mollie) or an amount mismatch | the payment's `updated_at` |
+| `PAYMENT_PAID_ORDER_UNPAID` | the payment is `PAID`, the order is not, and the payment has not been refunded enough: full refund (`refunded_amount_cents >= amount_cents`) for amount mismatches and non-manual cancellations, or any refund (`refunded_amount_cents > 0`) for an order cancelled manually (`ORDER_CANCELLED` with cause `MANUAL`), so partial refunds (e.g. when part of the order was already produced) close the finding while unrefunded cancellations and late payments still raise it. Deliberately refunding `0` outside Mollie leaves the finding open (same as `PAYMENT_CHARGEBACK`, as findings have no manual dismiss) | the payment's `updated_at` |
 | `PAYMENT_CHARGEBACK` | Mollie reported a non-zero `amountChargedBack` on the payment (`charged_back_amount_cents > 0`): requires immediate operator attention so production/shipping can be halted if possible | the payment's `updated_at` |
 
 The subject of both is the payment (`{ type: 'PAYMENT', id }`); neither has an

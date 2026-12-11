@@ -189,6 +189,10 @@ export function createSubmissionStage({
     }
     const designs = await uploadDesigns(job, access, lines)
     if (designs === null) return null
+    if (await orders.isCancelled(job.id)) {
+      logger.info({ jobId: job.id }, 'SPOD job submission stopped before create: order cancelled')
+      return null
+    }
     const created = await client.createOrder(access, request(job, order, lines, designs, phone))
     if (created.kind === 'failed') {
       if (created.ambiguous) {
@@ -215,6 +219,13 @@ export function createSubmissionStage({
     const state = await client.getOrder(access, spodOrderId)
     if (state.kind === 'failed') return orders.recordFailure(job.id, state.error)
     if (state.value === 'NEW') {
+      if (await orders.isCancelled(job.id)) {
+        logger.info(
+          { jobId: job.id, spodOrderId },
+          'SPOD job confirmation skipped: order cancelled',
+        )
+        return
+      }
       const confirmed = await client.confirmOrder(access, spodOrderId)
       if (confirmed.kind === 'failed') {
         return orders.recordFailure(
