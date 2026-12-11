@@ -124,10 +124,10 @@ describe('the fal.ai adapter', () => {
       image_urls: ['data:image/png;base64,aGVsbG8='],
       prompt: PROMPT,
       num_images: 1,
-      image_size: 'landscape_16_9',
+      image_size: { width: 1376, height: 768 },
       quality: 'high',
     })
-    expect(bodyOf(2)).toMatchObject({ image_size: 'square_hd' })
+    expect(bodyOf(2)).toMatchObject({ image_size: { width: 1024, height: 1024 } })
   })
 
   test('follows safe HTTPS redirects up to the hop limit', async () => {

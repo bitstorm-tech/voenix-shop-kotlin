@@ -42,7 +42,7 @@ export type Prompt = Omit<StoredPrompt, 'priceId'> & { price: CalculatedPrice | 
 /** One row of the admin list and of the reorder answer. */
 export type PromptListItem = Omit<StoredListRow, 'priceId'> & { price: PromptPrice | null }
 
-/** One prompt of the storefront list: no prompt text, ever. */
+/** One prompt of the storefront list: no prompt text or model id, ever. */
 export interface PublicPrompt {
   id: number
   position: number
@@ -50,7 +50,6 @@ export interface PublicPrompt {
   category: CategoryReference
   subcategory: CategoryReference | null
   exampleImageFilename: string | null
-  llm: ImageModel
   price: PromptPrice | null
 }
 

@@ -412,17 +412,18 @@ handler applies but the absence of `requireAdmin` around it.
 [ { "id": 1, "position": 1, "title": "Watercolor portrait",
     "category":    { "id": 1, "name": "Portraits", "position": 1 },
     "subcategory": { "id": 2, "name": "Adults",    "position": 2 },
-    "exampleImageFilename": "6f1b0f34-….webp", "llm": "openai/gpt-image-2.6/sunburst/edit",
+    "exampleImageFilename": "6f1b0f34-….webp",
     // 4,99 € with 20 % off, so the customer pays 3,99 €
     "price": { "salesTotalNet": 335, "salesTotalGross": 399,
                "salesTotalTax": 64,  "regularSalesTotalGross": 499,
                "salesVatRatePercent": 19 } } ]
 ```
 
-**There is no `promptText` here, and there never is.** The composed generation
-text is what this shop sells. The rule is not a filter over a shared
-representation but the shape of `PublicPrompt` plus a query that does not
-select the column; the storefront test compares the whole document.
+**There is no `promptText` or `llm` here, and there never is.** The composed
+generation text is what this shop sells, and the image model id is an internal
+provider detail the storefront does not use. The rule is not a filter over a
+shared representation but the shape of `PublicPrompt` plus a query that does
+not select those columns; the storefront test compares the whole document.
 
 The two category levels are **nested objects** here while the admin contract is
 flat: the admin client loads both category lists itself, while this list is the

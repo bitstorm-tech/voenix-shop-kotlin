@@ -38,10 +38,13 @@ interface FalDependencies {
   logger: Logger
 }
 
-/** GPT Image has no ratio field; its presets in the article's two print formats. */
-const GPT_IMAGE_SIZES: Record<PrintAspectRatio, string> = {
-  '16:9': 'landscape_16_9',
-  '1:1': 'square_hd',
+/**
+ * GPT Image has no ratio field; explicit pixel sizes match Nano Banana 2's 1K outputs
+ * (fal's `landscape_16_9` preset only returns 1088×608).
+ */
+const GPT_IMAGE_SIZES: Record<PrintAspectRatio, { width: number; height: number }> = {
+  '16:9': { width: 1376, height: 768 },
+  '1:1': { width: 1024, height: 1024 },
 }
 
 /** Each model's request body: they share `image_urls`, `prompt` and `num_images`, not the size. */

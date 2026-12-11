@@ -29,7 +29,8 @@ export interface PromptPriceDto {
 
 /**
  * One prompt as the storefront sees it. There is no `promptText` — the composed generation text is
- * what the shop sells — and no `active`/`archived` flags, because only visible prompts are listed.
+ * what the shop sells — no `llm` model id, and no `active`/`archived` flags, because only visible
+ * prompts are listed.
  *
  * `price` is `null` when the prompt has no price row. A `0` is a real price, not a placeholder.
  */
@@ -40,7 +41,6 @@ export interface PromptDto {
   category: PromptCategoryDto
   subcategory: PromptCategoryDto | null
   exampleImageFilename: string | null
-  llm: string
   price: PromptPriceDto | null
 }
 

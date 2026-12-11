@@ -48,7 +48,7 @@ export interface CategoryReference {
   position: number
 }
 
-/** One stored row of the storefront list. There is no prompt text: the query never selects it. */
+/** One stored row of the storefront list. There is no prompt text or model id: the query never selects them. */
 export interface StoredPublicRow {
   id: number
   position: number
@@ -56,7 +56,6 @@ export interface StoredPublicRow {
   category: CategoryReference
   subcategory: CategoryReference | null
   exampleImageFilename: string | null
-  llm: ImageModel
   priceId: number | null
 }
 
@@ -216,7 +215,6 @@ async function publicRows(
       'subcategory.name as subcategoryName',
       'subcategory.position as subcategoryPosition',
       'prompt.example_image_filename as exampleImageFilename',
-      'prompt.llm',
       'prompt.price_id as priceId',
     ])
     .where('prompt.active', '=', true)
@@ -239,7 +237,6 @@ async function publicRows(
         ? null
         : { id: row.subcategoryId, name: row.subcategoryName, position: row.subcategoryPosition },
     exampleImageFilename: row.exampleImageFilename,
-    llm: row.llm,
     priceId: row.priceId,
   }))
 }

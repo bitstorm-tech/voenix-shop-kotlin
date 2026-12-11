@@ -303,15 +303,19 @@ case, because the service can do exactly one thing about any of them; the
   ```jsonc
   // fal-ai/nano-banana-2/edit
   {"image_urls": ["data:image/png;base64,…"], "prompt": "…", "num_images": 1, "aspect_ratio": "16:9"}
-  // openai/gpt-image-2.6/sunburst/edit: no aspect_ratio field, a size preset instead
+  // openai/gpt-image-2.6/sunburst/edit: no aspect_ratio field, explicit pixel size instead
   {"image_urls": ["data:image/png;base64,…"], "prompt": "…", "num_images": 1,
-   "image_size": "landscape_16_9", "quality": "high"}
+   "image_size": {"width": 1376, "height": 768}, "quality": "high"}
   ```
 
-  GPT Image maps `16:9` to `landscape_16_9` and `1:1` to `square_hd`, and bills
-  by tokens: about $0.05 per image at `quality: "high"` (fal.ai, December 2026).
-  Its `quality` is fixed at `high`; the cheaper levels were not chosen. Both
-  models cost the visitor the same one coin.
+  GPT Image maps `16:9` to `1376×768` and `1:1` to `1024×1024` to match Nano
+  Banana 2's 1K outputs — fal's `landscape_16_9` preset only returned
+  `1088×608` in live testing, whereas `{width: 1376, height: 768}` returned
+  `1376×768` in ~33 s (well within the 120 s timeout, even with the endpoint's
+  default `reasoning_effort: "high"`) at ~0.032 billable units (~$0.032 per
+  image, vs. ~0.0282 for `landscape_16_9`). Its `quality` is fixed at `high`;
+  the cheaper levels were not chosen. Both models cost the visitor the same one
+  coin.
 
 Five properties of the adapter are deliberate:
 
@@ -350,7 +354,7 @@ generation off.
 `PrintAspectRatio` (`'16:9' | '1:1'`), written into Nano Banana's request
 verbatim. The article tables' `CHECK` constraints and fal's own enum use the
 same spellings, so nothing between the article table and that provider
-translates anything; only GPT Image needs its preset table.
+translates anything; only GPT Image needs its explicit pixel-size table.
 
 The fal.ai URL is built from a fixed model list, never a setting: deployments always call fal.ai,
 the adapter tests stub `fetch`, and no configuration mistake can make the

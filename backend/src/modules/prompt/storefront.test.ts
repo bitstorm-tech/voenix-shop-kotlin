@@ -68,7 +68,7 @@ beforeEach(async () => {
 })
 
 describe('GET /api/prompts', () => {
-  test('answers the visible prompts anonymously with nested categories and never a prompt text', async () => {
+  test('answers the visible prompts anonymously with nested categories and never a prompt text or model id', async () => {
     await createPrompt({
       subcategoryId: 2,
       exampleImageFilename: null,
@@ -91,7 +91,6 @@ describe('GET /api/prompts', () => {
         category: { id: 1, name: 'Portraits', position: 1 },
         subcategory: { id: 2, name: 'Kids', position: 2 },
         exampleImageFilename: null,
-        llm: 'openai/gpt-image-2.6/sunburst/edit',
         price: {
           salesTotalNet: 335,
           salesTotalGross: 399,
