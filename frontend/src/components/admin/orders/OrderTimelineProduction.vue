@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Truck } from 'lucide-vue-next'
+import { ShieldAlert, Truck } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -10,6 +10,7 @@ defineProps<{ production: OrderTimeline['production'] }>()
 
 const emit = defineEmits<{
   ship: [job: OrderTimelineJob]
+  release: [job: OrderTimelineJob]
 }>()
 
 /** A stamp, or the dash of a stage that has not happened. */
@@ -52,16 +53,28 @@ const stamp = (value: string | null) => formatAdminStamp(value) ?? '—'
             <Badge variant="muted">{{ job.fulfillmentChannel }}</Badge>
             <span class="text-muted-foreground">Supplier #{{ job.supplierId }}</span>
           </div>
-          <Button
-            v-if="job.preparedAt !== null && job.shippedAt === null"
-            variant="outline"
-            size="sm"
-            data-testid="timeline-ship-job"
-            @click="emit('ship', job)"
-          >
-            <Truck class="size-4" />
-            Mark as shipped
-          </Button>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              v-if="job.spod?.createState === 'OUTCOME_UNKNOWN'"
+              variant="outline"
+              size="sm"
+              data-testid="timeline-release-spod-job"
+              @click="emit('release', job)"
+            >
+              <ShieldAlert class="size-4" />
+              Release
+            </Button>
+            <Button
+              v-if="job.preparedAt !== null && job.shippedAt === null"
+              variant="outline"
+              size="sm"
+              data-testid="timeline-ship-job"
+              @click="emit('ship', job)"
+            >
+              <Truck class="size-4" />
+              Mark as shipped
+            </Button>
+          </div>
         </div>
         <p class="text-muted-foreground">
           Generated {{ stamp(job.generatedAt) }} (attempts {{ job.generationAttemptCount }}, error

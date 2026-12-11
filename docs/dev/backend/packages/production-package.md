@@ -530,10 +530,18 @@ addition, each worker stage re-checks `cancelled_at IS NULL` in its per-row
 start write before starting work on a row, so cancelling an order mid-scan
 skips its remaining rows instead of still submitting or delivering them. So
 the jobs, deliveries, and SPOD orders of a cancelled order stand still
-wherever they were, and no finding is raised about them. The shipped list, the
-single job read, and the ship write still work, because a package that left
-anyway is a fact worth recording — via the SPOD webhook or via the admin's
-shipment action on the order timeline.
+wherever they were, and no finding is raised about work the shop itself would
+do (`PRODUCTION_REQUEST_STALLED`, `JOB_GENERATION_STALLED`,
+`JOB_WITHOUT_DESTINATION`, `DELIVERY_STALLED`, `SPOD_SUBMISSION_STALLED`,
+`SHIPMENT_OVERDUE`, or `SPOD_REMOTE_ATTENTION` for `remote_state = 'CANCELLED'`).
+Two SPOD findings stay open on cancelled requests because they point at a
+partner order that may still be active: `SPOD_QUARANTINED` (the admin can
+release the quarantine from the order timeline without starting submission) and
+`SPOD_REMOTE_ATTENTION` for `remote_state = 'NEEDS_ACTION'` (which resolves
+once the partner reports `Order.cancelled` or `Shipment.sent`). The shipped
+list, the single job read, the SPOD release, and the ship write still work,
+because a package that left anyway is a fact worth recording — via the SPOD
+webhook or via the admin's shipment action on the order timeline.
 
 What a stage already handed out is not taken back: a delivered PDF is in the
 supplier's hotfolder, and a confirmed SPOD order is in production at the
@@ -777,8 +785,8 @@ module's `ids` capability supplies; a supplier finding belongs to no order.
 | `JOB_WITHOUT_DESTINATION` | the job | an `SFTP` job without any delivery row and `shipped_at IS NULL`; at once, since the split writes a job and its deliveries in one transaction | `created_at` | none |
 | `DELIVERY_STALLED` | the delivery | `delivered_at IS NULL`, the job's `generated_at` is set, and (`generated_at` older than an hour or the delivery's `attempt_count >= 3`) | the job's `generated_at` | the delivery's |
 | `SPOD_SUBMISSION_STALLED` | the job | a `SPOD` job, `prepared_at IS NULL`, `create_state` is not `OUTCOME_UNKNOWN`, and (`created_at` older than an hour, the SPOD row's `attempt_count >= 3`, or `last_error_code` is in `PERMANENT_FAILURES`) | the job's `created_at` | the SPOD row's (`0` before the first attempt, when the row does not exist yet) |
-| `SPOD_QUARANTINED` | the job | `create_state = 'OUTCOME_UNKNOWN'` | the job's `created_at` | the SPOD row's |
-| `SPOD_REMOTE_ATTENTION` | the job | `remote_state` is `NEEDS_ACTION` or `CANCELLED` and `shipped_at IS NULL` | the SPOD row's `created_at` (the state change has no timestamp of its own) | none |
+| `SPOD_QUARANTINED` | the job | `create_state = 'OUTCOME_UNKNOWN'` (also on a cancelled request, since a partner order may exist) | the job's `created_at` | the SPOD row's |
+| `SPOD_REMOTE_ATTENTION` | the job | `remote_state` is `NEEDS_ACTION` (also on a cancelled request) or `CANCELLED` (on an active request only) and `shipped_at IS NULL` | the SPOD row's `created_at` (the state change has no timestamp of its own) | none |
 | `SHIPMENT_OVERDUE` | the job | `prepared_at` older than seven days and `shipped_at IS NULL`, any channel | `prepared_at` | none |
 | `SUPPLIER_WITHOUT_DESTINATION` | the supplier | no enabled destination of either channel; at once, also for a supplier that was just created | the scan's `now` (the `suppliers` table has no timestamp, and an open finding keeps its first `since`) | none |
 

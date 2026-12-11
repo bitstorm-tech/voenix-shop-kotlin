@@ -78,6 +78,7 @@ export function productionFindings(
       .select([
         'j.id',
         'r.order_id',
+        'r.cancelled_at',
         'j.fulfillment_channel',
         'j.generation_attempt_count',
         'j.last_generation_error_code',
@@ -104,7 +105,15 @@ export function productionFindings(
       .where((eb) =>
         eb.or([eb('j.shipped_at', 'is', null), eb('o.create_state', '=', 'OUTCOME_UNKNOWN')]),
       )
-      .where('r.cancelled_at', 'is', null)
+      // Cancelled requests stop the shop's own work, but a quarantined SPOD job or one flagged
+      // NEEDS_ACTION at the partner may still have an active partner order that needs attention.
+      .where((eb) =>
+        eb.or([
+          eb('r.cancelled_at', 'is', null),
+          eb('o.create_state', '=', 'OUTCOME_UNKNOWN'),
+          eb('o.remote_state', '=', 'NEEDS_ACTION'),
+        ]),
+      )
       .orderBy('j.id')
       .execute()
     for (const job of jobs) {
@@ -123,9 +132,11 @@ export function productionFindings(
           lastErrorCode,
         })
       }
+      const cancelled = job.cancelled_at !== null
       // A SPOD job's attempts are its remote order's; the counter is 0 before the first attempt.
       const spodAttempts = job.spod_attempt_count ?? 0
       if (
+        !cancelled &&
         job.fulfillment_channel === 'SFTP' &&
         job.generated_at === null &&
         (olderThan(job.created_at, 15 * MINUTE) ||
@@ -141,10 +152,16 @@ export function productionFindings(
       }
       // The split creates an SFTP job's deliveries with it, so none means the supplier had no enabled
       // destination then; one configured later does not reach this job (the split's snapshot).
-      if (job.fulfillment_channel === 'SFTP' && !job.has_delivery && job.shipped_at === null) {
+      if (
+        !cancelled &&
+        job.fulfillment_channel === 'SFTP' &&
+        !job.has_delivery &&
+        job.shipped_at === null
+      ) {
         jobFinding('JOB_WITHOUT_DESTINATION', job.created_at, null, null)
       }
       if (
+        !cancelled &&
         job.fulfillment_channel === 'SPOD' &&
         job.prepared_at === null &&
         job.create_state !== 'OUTCOME_UNKNOWN' &&
@@ -157,15 +174,18 @@ export function productionFindings(
       if (job.create_state === 'OUTCOME_UNKNOWN') {
         jobFinding('SPOD_QUARANTINED', job.created_at, spodAttempts, job.spod_error_code)
       }
+      // On a cancelled request, remote_state = 'CANCELLED' is the expected partner-side cleanup,
+      // while NEEDS_ACTION still points at an active partner order that needs operator attention.
       if (
         job.spod_created_at !== null &&
-        (job.remote_state === 'NEEDS_ACTION' || job.remote_state === 'CANCELLED') &&
+        (job.remote_state === 'NEEDS_ACTION' || (!cancelled && job.remote_state === 'CANCELLED')) &&
         job.shipped_at === null
       ) {
         // The state change has no timestamp of its own; the remote order's row is the oldest fact.
         jobFinding('SPOD_REMOTE_ATTENTION', job.spod_created_at, null, null)
       }
       if (
+        !cancelled &&
         job.prepared_at !== null &&
         olderThan(job.prepared_at, 7 * DAY) &&
         job.shipped_at === null

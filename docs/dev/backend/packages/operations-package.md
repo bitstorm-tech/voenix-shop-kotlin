@@ -314,8 +314,8 @@ what "stuck" means for that table, and nobody tunes them per deployment.
 | `JOB_WITHOUT_DESTINATION` | production | job | an SFTP job without any delivery (its supplier had no enabled destination at the split), not shipped |
 | `DELIVERY_STALLED` | production | delivery | undelivered, its job's document exists, and (the document is older than an hour or 3 attempts) |
 | `SPOD_SUBMISSION_STALLED` | production | job | a SPOD job, not prepared, not quarantined, and (older than an hour, 3 attempts, or a `PERMANENT_FAILURES` code) |
-| `SPOD_QUARANTINED` | production | job | `create_state = 'OUTCOME_UNKNOWN'` |
-| `SPOD_REMOTE_ATTENTION` | production | job | the partner reported `NEEDS_ACTION` or `CANCELLED`, and the job is not shipped |
+| `SPOD_QUARANTINED` | production | job | `create_state = 'OUTCOME_UNKNOWN'` (also on a cancelled request) |
+| `SPOD_REMOTE_ATTENTION` | production | job | the partner reported `NEEDS_ACTION` (also on a cancelled request) or `CANCELLED` (on an active request only), and the job is not shipped |
 | `SHIPMENT_OVERDUE` | production | job | prepared more than seven days ago and not shipped |
 | `SUPPLIER_WITHOUT_DESTINATION` | production | supplier | the supplier has no enabled destination of either channel; no order |
 | `EMAIL_STALLED` | email | mail | open unsent (`failed_permanently_at IS NULL`), and (older than an hour or 3 attempts); carries the mail's own kind |

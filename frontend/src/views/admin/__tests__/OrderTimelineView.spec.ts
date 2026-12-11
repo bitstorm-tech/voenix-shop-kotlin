@@ -35,6 +35,7 @@ const ordersState = reactive({
 const fulfillmentState = reactive({
   shippingJobId: null as number | null,
   ship: vi.fn(),
+  releaseSpodJob: vi.fn(),
 })
 
 vi.mock('@/stores/admin/fulfillment', async (importOriginal) => {
@@ -253,6 +254,7 @@ beforeEach(() => {
   ordersState.fetchProductionPdfs.mockReset().mockResolvedValue([])
   fulfillmentState.shippingJobId = null
   fulfillmentState.ship.mockReset().mockResolvedValue({})
+  fulfillmentState.releaseSpodJob.mockReset().mockResolvedValue({})
 })
 
 describe('OrderTimelineView', () => {
@@ -497,5 +499,40 @@ describe('OrderTimelineView', () => {
     })
     expect(ordersState.fetchTimeline).toHaveBeenCalledTimes(2)
     expect(document.querySelector('[data-testid="confirm-ship"]')).toBeNull()
+  })
+
+  it('lets an admin release a quarantined SPOD job from the timeline, even on a cancelled order', async () => {
+    ordersState.timeline = {
+      ...timeline,
+      order: { ...timeline.order, status: 'CANCELLED' },
+      production: {
+        request: { ...timeline.production.request!, cancelledAt: AT },
+        jobs: timeline.production.jobs,
+      },
+    }
+    const wrapper = await mountView()
+
+    const releaseButtons = wrapper.findAll('[data-testid="timeline-release-spod-job"]')
+    expect(releaseButtons).toHaveLength(1)
+
+    await releaseButtons[0]!.trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('This order is cancelled')
+    document.querySelector<HTMLButtonElement>('[data-testid="release-not-created"]')?.click()
+    await flushPromises()
+    const confirmation = document.querySelector<HTMLInputElement>('#release-confirmation')
+    if (confirmation === null) throw new Error('The confirmation field is missing')
+    confirmation.value = 'ORD-42-JOB-6'
+    confirmation.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="confirm-release"]')?.click()
+    await flushPromises()
+
+    expect(fulfillmentState.releaseSpodJob).toHaveBeenCalledWith(6, {
+      decision: 'NOT_CREATED',
+      confirmation: 'ORD-42-JOB-6',
+    })
+    expect(ordersState.fetchTimeline).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-testid="confirm-release"]')).toBeNull()
   })
 })

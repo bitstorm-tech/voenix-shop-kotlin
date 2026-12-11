@@ -532,4 +532,39 @@ describe('releasing a quarantined job', () => {
     expect(states.filter((state) => state.createState === 'OUTCOME_UNKNOWN').length).toBe(2)
     expect(releasedEvents().length).toBe(1)
   })
+
+  test('releasing a quarantined job on a cancelled order clears quarantine without submitting or confirming', async () => {
+    const [first, second] = await quarantined(2)
+    await write(database.db, async (trx) => {
+      await cancelProduction(trx, first?.orderId ?? 0)
+      await cancelProduction(trx, second?.orderId ?? 0)
+    })
+
+    const notCreated = await kit.module.releaseSpodJob(
+      first?.jobId ?? 0,
+      { decision: 'NOT_CREATED', confirmation: first?.confirmation ?? '' },
+      ADMIN,
+    )
+    const created = await kit.module.releaseSpodJob(
+      second?.jobId ?? 0,
+      {
+        decision: 'CREATED',
+        externalReference: 'spod-11',
+        confirmation: second?.confirmation ?? '',
+      },
+      ADMIN,
+    )
+    expect(notCreated).toMatchObject({ kind: 'ok', value: { createState: 'PENDING' } })
+    expect(created).toMatchObject({
+      kind: 'ok',
+      value: { createState: 'CREATED', externalReference: 'spod-11' },
+    })
+
+    await kit.worker.runOnce()
+    expect(partner.calls).toEqual([])
+    expect(await spodState()).toMatchObject([
+      { createState: 'PENDING', preparedAt: null },
+      { createState: 'CREATED', externalReference: 'spod-11', preparedAt: null },
+    ])
+  })
 })

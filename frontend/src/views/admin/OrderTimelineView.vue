@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, shallowRef, watch } from 'vue'
 import { Ban, CircleCheck, CreditCard, RefreshCw } from 'lucide-vue-next'
+import ReleaseSpodJobDialog from '@/components/admin/logistics/ReleaseSpodJobDialog.vue'
 import OperationsFindingsTable from '@/components/admin/operations/OperationsFindingsTable.vue'
 import AdminProductionPdfSection from '@/components/admin/orders/AdminProductionPdfSection.vue'
 import OrderStatusChangeDialog from '@/components/admin/orders/OrderStatusChangeDialog.vue'
@@ -29,7 +30,7 @@ import {
   orderNumber,
   type ShipJobPayload,
 } from '@/lib/fulfillment'
-import { useAdminFulfillmentStore } from '@/stores/admin/fulfillment'
+import { useAdminFulfillmentStore, type SpodReleaseBody } from '@/stores/admin/fulfillment'
 import {
   OrderNotFoundError,
   type ManualOrderStatus,
@@ -163,6 +164,51 @@ async function shipJob(payload: ShipJobPayload) {
   }
 }
 
+/** The quarantined SPOD job the open release dialog acts on; `null` while it is closed. */
+const releaseTarget = shallowRef<{ jobId: number; orderId: number } | null>(null)
+const isReleaseDialogOpen = computed({
+  get: () => releaseTarget.value !== null,
+  set: (isOpen) => {
+    if (!isOpen) releaseTarget.value = null
+  },
+})
+const releasingJobId = shallowRef<number | null>(null)
+const releaseError = shallowRef<string | null>(null)
+const releaseNotice = shallowRef<string | null>(null)
+
+function openReleaseDialog(job: OrderTimelineJob) {
+  releaseError.value = null
+  releaseNotice.value = null
+  releaseTarget.value = { jobId: job.jobId, orderId: props.orderId }
+}
+
+async function releaseSpodJob(body: SpodReleaseBody) {
+  const target = releaseTarget.value
+  if (target === null || releasingJobId.value === target.jobId) return
+  const orderId = target.orderId
+  releasingJobId.value = target.jobId
+  releaseError.value = null
+
+  try {
+    await fulfillmentStore.releaseSpodJob(target.jobId, body)
+    if (props.orderId !== orderId) return
+    releaseTarget.value = null
+    await ordersStore.fetchTimeline(orderId)
+  } catch (error) {
+    if (props.orderId !== orderId) return
+    if (error instanceof ApiError && error.status === 409) {
+      releaseTarget.value = null
+      releaseNotice.value = `${error.message}. The timeline has been reloaded.`
+      await ordersStore.fetchTimeline(orderId)
+      return
+    }
+    releaseError.value =
+      error instanceof Error && error.message !== '' ? error.message : 'The job was not released.'
+  } finally {
+    if (releasingJobId.value === target.jobId) releasingJobId.value = null
+  }
+}
+
 function reload() {
   void ordersStore.fetchTimeline(props.orderId)
   void ordersStore.fetchProductionPdfs(props.orderId)
@@ -170,7 +216,7 @@ function reload() {
 
 /** Opens the order: the router reuses this view between orders, so a changed id opens again. */
 function open() {
-  // Recheck, status-change, and shipment state belongs to the order it was asked for, not the next one opened.
+  // Recheck, status-change, shipment, and SPOD-release state belongs to the order it was asked for.
   ordersStore.recheck = null
   ordersStore.recheckError = null
   ordersStore.statusChange = null
@@ -180,6 +226,9 @@ function open() {
   shipFieldErrors.value = {}
   shipGeneralError.value = null
   shipNotice.value = null
+  releaseTarget.value = null
+  releaseError.value = null
+  releaseNotice.value = null
   reload()
 }
 
@@ -252,6 +301,9 @@ watch(() => props.orderId, open)
     <Alert v-if="shipNotice" variant="info" data-testid="ship-notice">
       {{ shipNotice }}
     </Alert>
+    <Alert v-if="releaseNotice" variant="info" data-testid="release-notice">
+      {{ releaseNotice }}
+    </Alert>
 
     <OrderStatusChangeDialog
       v-if="statusTarget !== null"
@@ -273,6 +325,15 @@ watch(() => props.orderId, open)
       :field-errors="shipFieldErrors"
       :general-error="shipGeneralError"
       @confirm="shipJob"
+    />
+
+    <ReleaseSpodJobDialog
+      v-model:open="isReleaseDialogOpen"
+      :job="releaseTarget"
+      :cancelled="timeline?.production.request?.cancelledAt != null"
+      :submitting="releasingJobId === releaseTarget?.jobId"
+      :error="releaseError"
+      @confirm="releaseSpodJob"
     />
 
     <Alert v-if="timelineError" variant="destructive">{{ timelineError }}</Alert>
@@ -325,7 +386,11 @@ watch(() => props.orderId, open)
       </Card>
 
       <h2 class="pt-2 text-lg font-semibold">Production</h2>
-      <OrderTimelineProduction :production="timeline.production" @ship="openShipDialog" />
+      <OrderTimelineProduction
+        :production="timeline.production"
+        @ship="openShipDialog"
+        @release="openReleaseDialog"
+      />
 
       <h2 class="pt-2 text-lg font-semibold">Mails</h2>
       <Card v-if="timeline.emails.length === 0" class="p-4 text-sm text-muted-foreground">
