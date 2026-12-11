@@ -25,6 +25,21 @@ export async function requestProduction(
   return id
 }
 
+/**
+ * Stops the production of a cancelled order inside the caller's transaction: every stage skips a
+ * request with `cancelled_at`, and so every job, delivery, and SPOD submission under it. Work a
+ * stage already handed out (a delivered PDF, a confirmed partner order) is not taken back. An
+ * order without a request, and one already stopped, is a no-op.
+ */
+export async function cancelProduction(trx: Transaction<Tables>, orderId: number): Promise<void> {
+  await trx
+    .updateTable('production_requests')
+    .set({ cancelled_at: sql<Date>`now()` })
+    .where('order_id', '=', orderId)
+    .where('cancelled_at', 'is', null)
+    .execute()
+}
+
 export type RequestRepository = ReturnType<typeof createRequestRepository>
 
 /**
@@ -52,6 +67,7 @@ export function createRequestRepository(db: Kysely<Tables>) {
           .selectFrom('production_requests')
           .select(['id', 'order_id as orderId', 'attempt_count as attemptCount'])
           .where('processed_at', 'is', null)
+          .where('cancelled_at', 'is', null)
           .orderBy('id')
           .execute(),
       ),

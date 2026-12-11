@@ -124,6 +124,7 @@ export function createSpodOrderRepository({
           ])
           .where('j.fulfillment_channel', '=', 'SPOD')
           .where('j.prepared_at', 'is', null)
+          .where('r.cancelled_at', 'is', null)
           .where((eb) =>
             eb.or([
               eb('o.create_state', 'is', null),

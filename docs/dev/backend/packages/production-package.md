@@ -464,7 +464,7 @@ unique `order_id` makes repeated and concurrent calls answer the same id.
 
 | Table | One row per | Open while |
 | --- | --- | --- |
-| `production_requests` | order | `processed_at IS NULL` |
+| `production_requests` | order | `processed_at IS NULL` and `cancelled_at IS NULL` |
 | `production_jobs` | request and supplier, with `fulfillment_channel`, `file_name`, the digest, `generated_at`, `prepared_at`, and the shipping columns | `shipped_at IS NULL` |
 | `production_job_items` | job and 1-based position: the snapshotted names, supplier article number, quantity | — |
 | `production_deliveries` | SFTP job and destination | `delivered_at IS NULL` |
@@ -514,6 +514,29 @@ configured afterwards does not reach that job.
 All or nothing: jobs for the resolvable suppliers alone could attach a late
 line to a job whose artifact already exists, and that line would never be
 produced.
+
+### Cancelling the production of an order
+
+An admin may cancel a paid order (see the
+[Order package](order-package.md#the-manual-status-change)). The order
+module's cancellation then calls
+[`cancelProduction(trx, orderId)`](../../../../backend/src/modules/production/delivery/requests.ts),
+a plain function like `requestProduction`, in the cancellation's transaction: it sets
+`cancelled_at` (`V49`) on the order's request, a no-op without one. Every
+query that picks work or reports it filters on the request's `cancelled_at`:
+the split, the generation, the SFTP delivery, the SPOD submission, the open job
+list of suppliers and admins, the findings, and the unshipped-orders badge. So
+the jobs, deliveries, and SPOD orders of a cancelled order stand still
+wherever they were, and no finding is raised about them. The shipped list, the
+single job read, and the ship write still work, because a package that left
+anyway is a fact worth recording.
+
+What a stage already handed out is not taken back: a delivered PDF is in the
+supplier's hotfolder, and a confirmed SPOD order is in production at the
+partner. The admin tells the supplier, or cancels the partner order in the
+Spreadconnect backoffice; the order timeline shows the request as stopped. A
+job a stage is working on when the cancellation commits finishes that run, so
+check the timeline of an order cancelled while it was being submitted.
 
 ## Artifact generation
 

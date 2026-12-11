@@ -1,15 +1,22 @@
 import type { Transaction } from 'kysely'
 import { renderOrderConfirmation, type EmailModule } from '@/modules/email'
-import { requestProduction } from '@/modules/production'
+import { cancelProduction, requestProduction } from '@/modules/production'
 import type { PromotionCodes } from '@/modules/promotion'
 import type { Tables } from '@/platform/db/database'
 import { createLogger } from '@/platform/logging'
-import { lockOrder, recordEvent, setOrderStatus, storedOrder, type PaidBy } from './repository'
+import {
+  lockOrder,
+  recordEvent,
+  setOrderStatus,
+  storedOrder,
+  type CancelledBy,
+  type PaidBy,
+} from './repository'
 
 /** What the paid transition did: the first two are successes, the last two changed nothing. */
 export type PaidResult = 'paid' | 'alreadyPaid' | 'cancelled' | 'notFound'
 
-/** What a cancellation did: `paid` is the refusal, a paid order is never taken back. */
+/** What a cancellation did: `paid` is the refusal, only an admin takes a paid order back. */
 export type CancelResult = 'cancelled' | 'alreadyCancelled' | 'paid' | 'notFound'
 
 export type OrderTransitions = ReturnType<typeof createOrderTransitions>
@@ -105,32 +112,38 @@ export function createOrderTransitions({
     },
 
     /**
-     * Gives up an order whose payment could not even be started, inside the caller's transaction:
-     * `CANCELLED`, out of the one-live-order-per-cart index, its promotion reservation released and
-     * `ORDER_CANCELLED` with cause `PAYMENT_START_REFUSED` recorded in the same commit. The payment start calls it under
-     * the order lock it already holds, so a second start queued on that lock finds the order
-     * cancelled instead of paying for it. A `PAID` order is refused, because the money moved and
-     * production is requested. Only a cancellation that changed the status is recorded.
+     * Cancels an order inside the caller's transaction: `CANCELLED`, out of the one-live-order-per-
+     * cart index, its promotion reservation released, and `ORDER_CANCELLED` with `by` recorded in
+     * the same commit. Two callers: the payment start when Mollie refuses to create a payment
+     * (`SYSTEM`, under the order lock it already holds, so a queued start finds the order
+     * cancelled), and an admin's manual change. Only the admin may cancel a `PAID` order: its
+     * production is stopped as well, while its promotion redemption and the money stay (a refund
+     * is done in Mollie). The system's cancellation of a `PAID` order is refused, because the money
+     * moved and production is requested. Only a cancellation that changed the status is recorded.
      */
-    cancel: async (trx: Transaction<Tables>, orderId: number): Promise<CancelResult> => {
+    cancel: async (
+      trx: Transaction<Tables>,
+      orderId: number,
+      by: CancelledBy = { actorType: 'SYSTEM', cause: 'PAYMENT_START_REFUSED' },
+    ): Promise<CancelResult> => {
       const locked = await lockOrder(trx, orderId)
       if (locked === undefined) {
         logger.warn({ orderId }, 'The cancellation found no such order')
         return 'notFound'
       }
-      if (locked.status === 'PAID') {
-        logger.warn({ orderId }, 'The cancellation changed nothing: the order is PAID')
-        return 'paid'
-      }
       if (locked.status === 'CANCELLED') return 'alreadyCancelled'
-      if (locked.promotionId !== null) await promotionCodes.release(trx, locked.cartId)
+      if (locked.status === 'PAID') {
+        if (by.actorType !== 'ADMIN') {
+          logger.warn({ orderId }, 'The cancellation changed nothing: the order is PAID')
+          return 'paid'
+        }
+        await cancelProduction(trx, orderId)
+      } else if (locked.promotionId !== null) {
+        await promotionCodes.release(trx, locked.cartId)
+      }
       await setOrderStatus(trx, orderId, 'CANCELLED')
-      await recordEvent(trx, orderId, {
-        kind: 'ORDER_CANCELLED',
-        actorType: 'SYSTEM',
-        cause: 'PAYMENT_START_REFUSED',
-      })
-      logger.info({ orderId }, 'Order cancelled')
+      await recordEvent(trx, orderId, { kind: 'ORDER_CANCELLED', ...by })
+      logger.info({ orderId, actorType: by.actorType, cause: by.cause }, 'Order cancelled')
       return 'cancelled'
     },
 

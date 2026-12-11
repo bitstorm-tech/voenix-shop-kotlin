@@ -144,6 +144,7 @@ and [`email/outbox.ts`](../../../../backend/src/modules/email/outbox.ts)
 | `GET /api/admin/orders?email=…` | admin | `200`, the 50 newest orders, optionally of exactly one address, see [The order list](#the-order-list-and-the-order-timeline) |
 | `GET /api/admin/orders/{orderId}/timeline` | admin | `200`, the [timeline document](#the-order-timeline); `404 {"message":"Order not found"}` for an unknown and a non-numeric id |
 | `POST /api/admin/orders/{orderId}/payment/recheck` | admin | `200 {"status":…,"paymentStatus":…}`, the stored pair after Mollie was asked; `404 {"message":"Order not found"}`; `409 {"message":"The order has no payment"}`, see [The admin actions](#the-admin-actions) |
+| `POST /api/admin/orders/{orderId}/status` | admin | `200 {"status":…}` after the change and all its steps; `400 Validation failed`; `404 {"message":"Order not found"}`; `409 {"message":"The order cannot move to this status"}`, see [The admin actions](#the-admin-actions) |
 | `POST /api/admin/production/jobs/{jobId}/spod/release` | admin | `200` with the job's admin view; `400 Validation failed`; `404 {"message":"Production job not found"}`; `409` for a job not in `OUTCOME_UNKNOWN` or a partner order id another job holds, see [The admin actions](#the-admin-actions) |
 
 All six answer `Cache-Control: no-store`; without a session the platform
@@ -252,11 +253,12 @@ one in another, which a reload settles.
 | Method and path | Who | Answer |
 | --- | --- | --- |
 | `POST /api/admin/orders/{orderId}/payment/recheck` | admin | `200 {"status":"PAID","paymentStatus":"PAID"}`, the order's two stored statuses read after Mollie answered; `404 {"message":"Order not found"}` for an unknown and a non-numeric id; `409 {"message":"The order has no payment"}` |
+| `POST /api/admin/orders/{orderId}/status` | admin | `200 {"status":"CANCELLED"}`; `400 Validation failed` for a body the schema refuses; `404 {"message":"Order not found"}` for an unknown and a non-numeric id; `409 {"message":"The order cannot move to this status"}` |
 | `POST /api/admin/production/jobs/{jobId}/spod/release` | admin | `200` with the job's admin view (as `GET /api/admin/production/jobs` answers it); `400 Validation failed` for a body the schema refuses or a `confirmation` that is not the job's reference; `404 {"message":"Production job not found"}`; `409` for a job not in `OUTCOME_UNKNOWN` and for a partner order id another job holds |
 
-Both are `POST`s behind `requireAdmin`, which also checks the CSRF pair
-(`400 Invalid CSRF token` without it), and both answer `Cache-Control:
-no-store`. Neither answer carries provider text or a database object name. The
+All three are `POST`s behind `requireAdmin`, which also checks the CSRF pair
+(`400 Invalid CSRF token` without it), and all answer `Cache-Control:
+no-store`. No answer carries provider text or a database object name. The
 release shares the path `/api/admin/production/jobs` with production's job
 routes, the same arrangement as the order routes above.
 
@@ -268,6 +270,15 @@ redemption); a status that changed is recorded as `PAYMENT_STATUS_CHANGED`
 with the admin's user id; an unchanged one records nothing. The answer is the
 stored pair, read after the write, so a webhook that paid the order while the
 recheck waited for Mollie shows as `PAID` on both. The recheck has no body. See [Reading a status](order-package.md#reading-a-status-stored-versus-refreshed).
+
+**The manual status change** is `orders.changeStatus(orderId, status, { actorId, note })`
+with the body `{ "status": "PAID" | "CANCELLED", "note": "…" }`, strict on
+unknown properties; `note` is trimmed and must be 1 to 1000 characters. `PAID`
+is accepted from `PENDING`, `CANCELLED` from `PENDING` and `PAID`. The order
+module runs every step of the new status and records the reason; see
+[The manual status change](order-package.md#the-manual-status-change). The
+admin order page offers *Mark as paid* and *Cancel order* with a dialog that
+asks for the reason, and shows the reason in the history.
 
 **The SPOD release** takes one of two bodies:
 

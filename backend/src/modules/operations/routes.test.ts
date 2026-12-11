@@ -421,6 +421,7 @@ describe('GET /api/admin/orders/{orderId}/timeline', () => {
           lastErrorCode: null,
           createdAt: LATER.toISOString(),
           processedAt: LATER.toISOString(),
+          cancelledAt: null,
         },
         jobs: [
           {
@@ -493,6 +494,7 @@ describe('GET /api/admin/orders/{orderId}/timeline', () => {
           actorId: null,
           cause: null,
           details: null,
+          note: null,
         },
         {
           id: 2,
@@ -502,6 +504,7 @@ describe('GET /api/admin/orders/{orderId}/timeline', () => {
           actorId: null,
           cause: 'WEBHOOK',
           details: { paymentId: 1, from: 'OPEN', to: 'PAID' },
+          note: null,
         },
       ],
       findings: [
@@ -720,6 +723,84 @@ describe('POST /api/admin/orders/{orderId}/payment/recheck', () => {
     const forged = await recheck(orderId, { csrf: false })
     expect(forged.status).toBe(400)
     expect(await jsonOf(forged)).toMatchObject({ message: 'Invalid CSRF token' })
+  })
+})
+
+describe('POST /api/admin/orders/{orderId}/status', () => {
+  const NOTE = 'Kunde hat storniert'
+  const change = (orderId: string, body: unknown, options?: Parameters<typeof post>[2]) =>
+    post(`${ORDERS}/${orderId}/status`, body, options)
+
+  test('cancels a paid order with the reason, stops its production, and records the admin', async () => {
+    const orderId = String(await seedTimeline())
+    const response = await change(orderId, { status: 'CANCELLED', note: `  ${NOTE} ` })
+    expect(response.status).toBe(200)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(await jsonOf(response)).toEqual({ status: 'CANCELLED' })
+
+    const event = await database.db
+      .selectFrom('order_events')
+      .select(['kind', 'actor_type', 'actor_id', 'cause', 'note'])
+      .where('kind', '=', 'ORDER_CANCELLED')
+      .executeTakeFirstOrThrow()
+    expect(event).toEqual({
+      kind: 'ORDER_CANCELLED',
+      actor_type: 'ADMIN',
+      actor_id: 11,
+      cause: 'MANUAL',
+      note: NOTE,
+    })
+    const timeline = (await jsonOf(await get(`${ORDERS}/${orderId}/timeline`))) as {
+      production: { request: { cancelledAt: string | null } }
+    }
+    expect(timeline.production.request.cancelledAt).not.toBeNull()
+    expect(await jsonOf(await get('/api/admin/operations/menu-counts'))).toMatchObject({
+      unshippedOrders: 0,
+    })
+
+    const again = await change(orderId, { status: 'CANCELLED', note: NOTE })
+    expect(again.status).toBe(409)
+    expect(await jsonOf(again)).toEqual({
+      message: 'The order cannot move to this status',
+      errors: {},
+    })
+  })
+
+  test('a paid order cannot be paid again, an unknown one is a 404', async () => {
+    const orderId = String(await seedTimeline())
+    expect((await change(orderId, { status: 'PAID', note: NOTE })).status).toBe(409)
+    for (const id of ['99', 'abc']) {
+      expect((await change(id, { status: 'CANCELLED', note: NOTE })).status).toBe(404)
+    }
+  })
+
+  test('the reason is mandatory and the status one of the two targets', async () => {
+    const orderId = String(await seedTimeline())
+    for (const body of [
+      { status: 'CANCELLED' },
+      { status: 'CANCELLED', note: '   ' },
+      { status: 'CANCELLED', note: 'x'.repeat(1001) },
+      { status: 'PENDING', note: NOTE },
+      { status: 'CANCELLED', note: NOTE, extra: true },
+    ]) {
+      const response = await change(orderId, body)
+      expect(response.status).toBe(400)
+      expect(await jsonOf(response)).toMatchObject({ message: 'Validation failed' })
+    }
+    expect(
+      await database.db
+        .selectFrom('orders')
+        .select('status')
+        .where('id', '=', Number(orderId))
+        .executeTakeFirstOrThrow(),
+    ).toEqual({ status: 'PAID' })
+  })
+
+  test('is for admins only and needs the CSRF token', async () => {
+    const orderId = String(await seedTimeline())
+    const body = { status: 'CANCELLED', note: NOTE }
+    expect((await change(orderId, body, { roles: ['USER'] })).status).toBe(403)
+    expect((await change(orderId, body, { csrf: false })).status).toBe(400)
   })
 })
 

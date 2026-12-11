@@ -17,6 +17,7 @@ subfolder.
   - [Why the confirmation mail waits for the payment](#why-the-confirmation-mail-waits-for-the-payment)
 - [The paid transition](#the-paid-transition)
 - [Cancelling an order, and a payment that ends](#cancelling-an-order-and-a-payment-that-ends)
+  - [The manual status change](#the-manual-status-change)
 - [Payment](#payment)
   - [Starting a payment](#starting-a-payment)
   - [The webhook](#the-webhook)
@@ -384,16 +385,52 @@ just the same.
 
 ## Cancelling an order, and a payment that ends
 
-`cancel(trx, orderId)` locks the order the same way, in the caller's
+`cancel(trx, orderId, by)` locks the order the same way, in the caller's
 transaction. A `PENDING` order becomes `CANCELLED`, falls out of
 `ux_orders_live_cart` (so the cart can be checked out again), its promotion
-reservation is released, and `ORDER_CANCELLED` with cause
-`PAYMENT_START_REFUSED` (its only cause, so it is no parameter) is recorded, all in
-the same commit. A `PAID` order is refused
-(`'paid'`) and logged: the money moved and production is requested. The one
-production caller is `startPayment` when Mollie refuses to create a payment,
-and it calls `cancel` inside the transaction that already holds the order lock
-(the reason is under [Starting a payment](#starting-a-payment)).
+reservation is released, and `ORDER_CANCELLED` with `by` is recorded, all in
+the same commit. `by` defaults to `SYSTEM` with cause `PAYMENT_START_REFUSED`:
+`startPayment` calls `cancel` when Mollie refuses to create a payment, inside
+the transaction that already holds the order lock (the reason is under
+[Starting a payment](#starting-a-payment)). For that caller a `PAID` order is
+refused (`'paid'`) and logged: the money moved and production is requested.
+
+Only an [admin's manual change](#the-manual-status-change) cancels a `PAID`
+order. Its production is stopped (`cancelProduction(trx, orderId)` sets the
+request's `cancelled_at` in the same commit, see the
+[Production package](production-package.md#cancelling-the-production-of-an-order)),
+while the promotion redemption and the money stay: a refund is done in the
+Mollie dashboard, and its webhook records `PAYMENT_REFUNDED` as usual.
+
+### The manual status change
+
+`changeStatus(orderId, status, { actorId, note })`, exported as
+`orders.changeStatus` and reached through the operations route
+`POST /api/admin/orders/{orderId}/status`, lets an admin move an order by hand
+and runs every step the new status has, in one transaction:
+
+| From | To | What runs |
+| --- | --- | --- |
+| `PENDING` | `PAID` | `markPaid`: redemption, `PAID`, production request, confirmation mail |
+| `PENDING` | `CANCELLED` | `cancel`: reservation released, out of `ux_orders_live_cart` |
+| `PAID` | `CANCELLED` | `cancel`: production stopped; redemption and money stay |
+
+Every other move is a `conflict` (`409`), an unknown order `notFound`. The
+event (`ORDER_PAID` or `ORDER_CANCELLED`) carries `ADMIN`, the admin's user id,
+cause `MANUAL`, and the admin's reason in `note`, which is mandatory (1 to 1000
+characters after trimming). A payment still under way is cancelled at Mollie
+after the commit, so the customer pays neither twice nor for a cancelled order;
+Mollie's webhook then ends it like any other. Mollie cannot cancel every
+method: a refusal is logged, and a later `PAID` of a cancelled order is still
+the `PAYMENT_PAID_ORDER_UNPAID` finding. A late `PAID` after a manual `PAID` is
+not a finding (the order is paid), only the confirmation is a no-op.
+
+This **reverses a recorded decision**: a paid order used to be never taken
+back. A customer who withdraws after paying (or an order that cannot be
+produced) needs a way out that is recorded and stops production, rather than an
+`UPDATE` in the database. The cancellation does not refund: refunds and credit
+notes stay out of this module (see
+[What is deliberately not here](#what-is-deliberately-not-here)).
 
 `paymentEnded(trx, orderId)` is what a payment that failed, expired, or was
 cancelled by the customer does: the order stays `PENDING` (the customer may pay
@@ -707,7 +744,8 @@ history: one row per transition that overwrites a column or has an actor, with
 the order, `occurred_at`, the `kind`, the `actor_type` (`SYSTEM`, `CUSTOMER`,
 `ADMIN`, `SUPPLIER`, `CHANNEL`), the `actor_id` of an admin or supplier, a
 `cause`, and `details`, a small JSON object of bounded values (ids, status
-words), never provider text. Facts that already have a timestamp column of
+words), never provider text, and `note` (`V49`), the reason an admin typed for a
+[manual status change](#the-manual-status-change), `null` on every other event. Facts that already have a timestamp column of
 their own (the request's `processed_at`, a job's `generated_at` and
 `prepared_at`, a delivery's `delivered_at`, the SPOD `confirmed_at`, a mail's
 `sent_at`) are read from that column and not repeated here.
@@ -727,8 +765,8 @@ writes nothing.
 | `PAYMENT_STATUS_CHANGED` | `applyReported`, when `moveStatus` changed the row, `from` the locked previous status | `SYSTEM`; cause `WEBHOOK`, `REFRESH`, `RECONCILIATION`, or `ADMIN_RECHECK`, the last with the admin's user id as `actor_id`; `{ paymentId, from, to }` |
 | `PAYMENT_REFUNDED` | `applyReported`, when `amountRefunded` increased on a `PAID` payment (`V41`) | `SYSTEM`; cause `WEBHOOK` (etc.); `{ paymentId, amountCents, totalRefundedCents }` |
 | `PAYMENT_CHARGEBACK` | `applyReported`, when `amountChargedBack` increased on a `PAID` payment (`V41`) | `SYSTEM`; cause `WEBHOOK` (etc.); `{ paymentId, amountCents, totalChargedBackCents }` |
-| `ORDER_PAID` | `markPaid`, when it paid | `SYSTEM` with the cause of the payment answer, or `CUSTOMER` with `FREE_ORDER` (`confirmFree`) |
-| `ORDER_CANCELLED` | `cancel`, when it cancelled | `SYSTEM`; cause `PAYMENT_START_REFUSED`, the only caller |
+| `ORDER_PAID` | `markPaid`, when it paid | `SYSTEM` with the cause of the payment answer, `CUSTOMER` with `FREE_ORDER` (`confirmFree`), or `ADMIN` with the user id, cause `MANUAL`, and `note` |
+| `ORDER_CANCELLED` | `cancel`, when it cancelled | `SYSTEM` with cause `PAYMENT_START_REFUSED`, or `ADMIN` with the user id, cause `MANUAL`, and `note` |
 | `SPOD_REMOTE_STATE_CHANGED` | production, `recordRemoteState` when the row changed | `CHANNEL`; `{ jobId, state }` |
 | `JOB_SHIPPED` | production, the one ship write | `SUPPLIER` or `ADMIN` with the user id, or `CHANNEL`; `{ jobId, carrier }` |
 | `SPOD_JOB_RELEASED` | production, an admin's release of a quarantined SPOD job | `ADMIN` with the user id; `{ jobId, decision }` |
@@ -838,6 +876,7 @@ migrations until `orders` existed.
 | `adminOrders({ email, limit })` | operations, the admin order list | [The admin reads](#the-admin-reads) |
 | `findings(now)` | operations | the stalled payments, see [Payments that stand still](#payments-that-stand-still-findingsnow) |
 | `reconcilePayments(now, signal?)` | operations, first step of every scan | asks Mollie about every payment under way for over 15 minutes, stopping between payments once `signal` is aborted, see [Reading a status](#reading-a-status-stored-versus-refreshed) |
+| `changeStatus(orderId, status, { actorId, note })` | operations, the admin's status route | [The manual status change](#the-manual-status-change); answers `{ status }`, `notFound`, or `conflict` |
 | `recheckPayment(orderId, adminUserId)` | operations, the admin's recheck route | asks Mollie about the order's payment now, recorded with the admin; answers the stored `{ status, paymentStatus }`, `notFound`, or `conflict` (no payment), see [Reading a status](#reading-a-status-stored-versus-refreshed) |
 
 Database failures are exceptions everywhere; each caller answers them with its

@@ -362,5 +362,44 @@ describe('admin orders store', () => {
       expect(store.recheck).toBeNull()
       expect(store.recheckError?.message).toBe('The order has no payment')
     })
+
+    it('changes the status with the reason and reloads the timeline', async () => {
+      const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+        void init
+        if (input === '/api/antiforgery/token') return jsonResponse({ requestToken: 'token' })
+        return input.endsWith('/status')
+          ? jsonResponse({ status: 'CANCELLED' })
+          : jsonResponse({ order: { orderId: 42 } })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const store = useAdminOrdersStore()
+
+      expect(await store.changeStatus(42, 'CANCELLED', 'Kunde hat storniert')).toBe(true)
+
+      const call = fetchMock.mock.calls.find(([path]) => path === '/api/admin/orders/42/status')
+      expect(call?.[1]).toMatchObject({ method: 'POST' })
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+        status: 'CANCELLED',
+        note: 'Kunde hat storniert',
+      })
+      expect(fetchMock).toHaveBeenLastCalledWith('/api/admin/orders/42/timeline')
+      expect(store.statusChangeError).toBeNull()
+      expect(store.isChangingStatus).toBe(false)
+    })
+
+    it('keeps a refused status change as its error', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string) =>
+          input === '/api/antiforgery/token'
+            ? jsonResponse({ requestToken: 'token' })
+            : errorResponse(409, 'The order cannot move to this status'),
+        ),
+      )
+      const store = useAdminOrdersStore()
+
+      expect(await store.changeStatus(42, 'PAID', 'Bezahlt')).toBe(false)
+      expect(store.statusChangeError?.message).toBe('The order cannot move to this status')
+    })
   })
 })

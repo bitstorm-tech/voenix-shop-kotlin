@@ -99,6 +99,7 @@ export function createGenerationStage({
         ])
         .where('j.generated_at', 'is', null)
         .where('j.fulfillment_channel', '=', 'SFTP')
+        .where('r.cancelled_at', 'is', null)
         .orderBy('j.id')
         .execute(),
     )

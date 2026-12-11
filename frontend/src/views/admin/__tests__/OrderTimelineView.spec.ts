@@ -19,6 +19,9 @@ const ordersState = reactive({
   isRechecking: false,
   recheckError: null as Error | null,
   recheckPayment: vi.fn(),
+  isChangingStatus: false,
+  statusChangeError: null as Error | null,
+  changeStatus: vi.fn(),
   documents: [] as ProductionPdfInfo[],
   loadedOrderId: null as number | null,
   isLoading: false,
@@ -91,7 +94,14 @@ const timeline: OrderTimeline = {
     },
   ],
   production: {
-    request: { id: 3, attemptCount: 1, lastErrorCode: null, createdAt: AT, processedAt: AT },
+    request: {
+      id: 3,
+      attemptCount: 1,
+      lastErrorCode: null,
+      createdAt: AT,
+      processedAt: AT,
+      cancelledAt: null,
+    },
     jobs: [
       {
         jobId: 5,
@@ -163,6 +173,7 @@ const timeline: OrderTimeline = {
       actorId: null,
       cause: 'WEBHOOK',
       details: { paymentId: 1, from: 'OPEN', to: 'PAID' },
+      note: null,
     },
     {
       id: 2,
@@ -172,6 +183,7 @@ const timeline: OrderTimeline = {
       actorId: 11,
       cause: null,
       details: { jobId: 5, carrier: null },
+      note: null,
     },
   ],
   findings: [
@@ -217,6 +229,8 @@ beforeEach(() => {
   ordersState.recheckPayment.mockReset().mockImplementation(async () => {
     ordersState.recheck = { status: 'PAID', paymentStatus: 'PAID' }
   })
+  ordersState.statusChangeError = null
+  ordersState.changeStatus.mockReset().mockResolvedValue(true)
   ordersState.documents = [{ supplierId: 1, fileName: 'ORD-42.pdf' }]
   ordersState.loadedOrderId = 42
   ordersState.isLoading = false
@@ -331,5 +345,74 @@ describe('OrderTimelineView', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="recheck-error"]').text()).toBe('The order has no payment')
+  })
+
+  it('cancels the order only with a reason and shows the reason in the history', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="mark-paid"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="cancel-order"]').trigger('click')
+    await flushPromises()
+    const confirm = document.querySelector<HTMLButtonElement>(
+      '[data-testid="status-change-confirm"]',
+    )
+    confirm?.click()
+    await flushPromises()
+    expect(ordersState.changeStatus).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('A reason is required.')
+
+    const note = document.querySelector<HTMLTextAreaElement>('[data-testid="status-change-note"]')
+    if (note === null) throw new Error('The reason field is missing')
+    note.value = '  Kunde hat storniert '
+    note.dispatchEvent(new Event('input'))
+    await flushPromises()
+    confirm?.click()
+    await flushPromises()
+    expect(ordersState.changeStatus).toHaveBeenCalledWith(42, 'CANCELLED', 'Kunde hat storniert')
+    expect(document.querySelector('[data-testid="status-change-confirm"]')).toBeNull()
+
+    ordersState.timeline = {
+      ...timeline,
+      order: { ...timeline.order, status: 'CANCELLED' },
+      events: [
+        {
+          id: 3,
+          occurredAt: AT,
+          kind: 'ORDER_CANCELLED',
+          actorType: 'ADMIN',
+          actorId: 11,
+          cause: 'MANUAL',
+          details: null,
+          note: 'Kunde hat storniert',
+        },
+      ],
+    }
+    await flushPromises()
+    expect(wrapper.find('[data-testid="cancel-order"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="timeline-event"]').text()).toContain('Kunde hat storniert')
+  })
+
+  it('offers marking a pending order as paid and keeps the dialog open on a refusal', async () => {
+    ordersState.timeline = { ...timeline, order: { ...timeline.order, status: 'PENDING' } }
+    ordersState.changeStatus.mockImplementation(async () => {
+      ordersState.statusChangeError = new Error('The order cannot move to this status')
+      return false
+    })
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-testid="mark-paid"]').trigger('click')
+    await flushPromises()
+    const note = document.querySelector<HTMLTextAreaElement>('[data-testid="status-change-note"]')
+    if (note === null) throw new Error('The reason field is missing')
+    note.value = 'Per Überweisung bezahlt'
+    note.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="status-change-confirm"]')?.click()
+    await flushPromises()
+
+    expect(ordersState.changeStatus).toHaveBeenCalledWith(42, 'PAID', 'Per Überweisung bezahlt')
+    expect(document.querySelector('[data-testid="status-change-error"]')?.textContent).toContain(
+      'The order cannot move to this status',
+    )
   })
 })

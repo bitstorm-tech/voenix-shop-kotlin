@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
-import { CreditCard, RefreshCw } from 'lucide-vue-next'
+import { computed, onMounted, shallowRef, watch } from 'vue'
+import { Ban, CircleCheck, CreditCard, RefreshCw } from 'lucide-vue-next'
 import OperationsFindingsTable from '@/components/admin/operations/OperationsFindingsTable.vue'
 import AdminProductionPdfSection from '@/components/admin/orders/AdminProductionPdfSection.vue'
+import OrderStatusChangeDialog from '@/components/admin/orders/OrderStatusChangeDialog.vue'
 import OrderTimelineOrder from '@/components/admin/orders/OrderTimelineOrder.vue'
 import OrderTimelineProduction from '@/components/admin/orders/OrderTimelineProduction.vue'
 import AdminPageHeader from '@/components/admin/shared/AdminPageHeader.vue'
@@ -20,7 +21,12 @@ import {
 import { formatAdminStamp } from '@/lib/adminStamp'
 import { formatPrice } from '@/lib/formatPrice'
 import { orderNumber } from '@/lib/fulfillment'
-import { OrderNotFoundError, type OrderEvent, useAdminOrdersStore } from '@/stores/admin/orders'
+import {
+  OrderNotFoundError,
+  type ManualOrderStatus,
+  type OrderEvent,
+  useAdminOrdersStore,
+} from '@/stores/admin/orders'
 
 const props = defineProps<{ orderId: number }>()
 
@@ -56,6 +62,28 @@ function recheckPayment() {
   void ordersStore.recheckPayment(props.orderId)
 }
 
+/** The status the open change dialog moves the order to; `null` while it is closed. */
+const statusTarget = shallowRef<ManualOrderStatus | null>(null)
+const isStatusDialogOpen = computed({
+  get: () => statusTarget.value !== null,
+  set: (isOpen) => {
+    if (!isOpen) statusTarget.value = null
+  },
+})
+const orderStatus = computed(() => timeline.value?.order.status ?? null)
+
+function openStatusChange(status: ManualOrderStatus) {
+  ordersStore.statusChangeError = null
+  statusTarget.value = status
+}
+
+async function changeStatus(note: string) {
+  if (statusTarget.value === null) return
+  if (await ordersStore.changeStatus(props.orderId, statusTarget.value, note)) {
+    statusTarget.value = null
+  }
+}
+
 function reload() {
   void ordersStore.fetchTimeline(props.orderId)
   void ordersStore.fetchProductionPdfs(props.orderId)
@@ -89,6 +117,26 @@ watch(() => props.orderId, open)
           {{ ordersStore.isRechecking ? 'Asking Mollie...' : 'Recheck payment' }}
         </Button>
         <Button
+          v-if="orderStatus === 'PENDING'"
+          variant="outline"
+          size="sm"
+          data-testid="mark-paid"
+          @click="openStatusChange('PAID')"
+        >
+          <CircleCheck class="size-4" />
+          Mark as paid
+        </Button>
+        <Button
+          v-if="orderStatus !== null && orderStatus !== 'CANCELLED'"
+          variant="outline"
+          size="sm"
+          data-testid="cancel-order"
+          @click="openStatusChange('CANCELLED')"
+        >
+          <Ban class="size-4" />
+          Cancel order
+        </Button>
+        <Button
           variant="outline"
           size="sm"
           :disabled="ordersStore.isTimelineLoading"
@@ -107,6 +155,18 @@ watch(() => props.orderId, open)
     <Alert v-if="ordersStore.recheckError" variant="destructive" data-testid="recheck-error">
       {{ ordersStore.recheckError.message || 'The payment could not be rechecked.' }}
     </Alert>
+
+    <OrderStatusChangeDialog
+      v-if="statusTarget !== null"
+      v-model:open="isStatusDialogOpen"
+      :status="statusTarget"
+      :saving="ordersStore.isChangingStatus"
+      :error="
+        ordersStore.statusChangeError &&
+        (ordersStore.statusChangeError.message || 'The status could not be changed.')
+      "
+      @confirm="changeStatus"
+    />
 
     <Alert v-if="timelineError" variant="destructive">{{ timelineError }}</Alert>
 
@@ -210,6 +270,7 @@ watch(() => props.orderId, open)
               <TableHead>Actor</TableHead>
               <TableHead>Cause</TableHead>
               <TableHead>Details</TableHead>
+              <TableHead>Note</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -221,6 +282,7 @@ watch(() => props.orderId, open)
               <TableCell>{{ actor(event) }}</TableCell>
               <TableCell class="text-muted-foreground">{{ event.cause ?? '—' }}</TableCell>
               <TableCell class="text-muted-foreground">{{ details(event) || '—' }}</TableCell>
+              <TableCell class="whitespace-pre-wrap">{{ event.note ?? '—' }}</TableCell>
             </TableRow>
           </TableBody>
         </Table>

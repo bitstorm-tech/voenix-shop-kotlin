@@ -4,7 +4,13 @@ import type { PromotionCodes, PromotionRejection } from '@/modules/promotion'
 import { write, type Tables } from '@/platform/db/database'
 import { createLogger, errorDetails } from '@/platform/logging'
 import { conflict, notFound, ok } from '@/platform/operation'
-import { lockOrder, recordEvent, type PayableOrder, type PaymentCause } from '../repository'
+import {
+  lockOrder,
+  recordEvent,
+  type ManualChange,
+  type PayableOrder,
+  type PaymentCause,
+} from '../repository'
 import type { OrderTransitions } from '../transitions'
 import type { MolliePayment, MolliePayments, PaymentStatus } from './mollie'
 import {
@@ -433,6 +439,37 @@ export function createPaymentService({
       const payment = (await repository.currentPayments([orderId])).get(orderId)
       if (payment === undefined) return conflict
       return ok({ status, paymentStatus: payment.status })
+    },
+
+    /**
+     * An admin's manual status change with the reason the admin gave: `PAID` runs the paid
+     * transition (redemption, production request, confirmation mail) from `PENDING` only,
+     * `CANCELLED` the cancellation from any other status (a paid order's production stops). A
+     * payment still under way is cancelled at Mollie after the commit, so the customer pays
+     * neither twice nor for a cancelled order; its webhook then ends it like any other. An unknown
+     * order is `notFound`, a status the order cannot move to from where it is a `conflict`.
+     */
+    changeStatus: async (
+      orderId: number,
+      status: 'PAID' | 'CANCELLED',
+      by: Omit<ManualChange, 'actorType' | 'cause'>,
+    ) => {
+      const change: ManualChange = { actorType: 'ADMIN', cause: 'MANUAL', ...by }
+      const outcome = await write(db, async (trx) => {
+        const result =
+          status === 'PAID'
+            ? await transitions.markPaid(trx, orderId, change)
+            : await transitions.cancel(trx, orderId, change)
+        // markPaid answers 'cancelled' for a cancelled order: only the target's own answer moved it.
+        const moved = result === (status === 'PAID' ? 'paid' : 'cancelled')
+        return { result, moved, live: moved ? await livePayment(trx, orderId) : undefined }
+      })
+      if (outcome.result === 'notFound') return notFound
+      if (!outcome.moved) return conflict
+      if (outcome.live !== undefined && isUnderWay(outcome.live.status)) {
+        await cancelUnused(outcome.live.molliePaymentId, orderId)
+      }
+      return ok({ status })
     },
 
     /**

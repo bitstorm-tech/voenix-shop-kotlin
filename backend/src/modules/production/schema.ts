@@ -49,6 +49,8 @@ export interface ProductionRequestsTable {
   last_error_code: string | null
   created_at: Generated<Date>
   processed_at: Date | null
+  /** Set when the order was cancelled (V49): every stage skips the request and its jobs. */
+  cancelled_at: Date | null
 }
 
 /** One row per request and supplier. */

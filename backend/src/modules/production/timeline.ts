@@ -46,6 +46,7 @@ export function productionOfOrder(db: Kysely<Tables>, orderId: number) {
         'last_error_code as lastErrorCode',
         'created_at as createdAt',
         'processed_at as processedAt',
+        'cancelled_at as cancelledAt',
       ])
       .where('order_id', '=', orderId)
       .executeTakeFirst()
@@ -211,14 +212,15 @@ export async function customerShippingOfOrders(
 }
 
 /**
- * How many paid orders are not fully shipped: a request whose jobs are not split yet, or one with a
- * job that has no `shipped_at`. "Fully shipped" is derived from the jobs, never stored.
+ * How many paid, not cancelled orders are not fully shipped: a request whose jobs are not split
+ * yet, or one with a job that has no `shipped_at`. "Fully shipped" is derived from the jobs, never stored.
  */
 export async function unshippedOrderCount(db: Kysely<Tables>): Promise<number> {
   const row = await read(db, (trx) =>
     trx
       .selectFrom('production_requests as request')
       .select((eb) => eb.fn.countAll<number>().as('count'))
+      .where('request.cancelled_at', 'is', null)
       .where((eb) => {
         const jobs = eb
           .selectFrom('production_jobs as job')

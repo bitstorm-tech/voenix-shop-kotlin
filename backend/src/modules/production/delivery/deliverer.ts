@@ -169,6 +169,7 @@ export function createDeliveryStage({
         ])
         .where('v.delivered_at', 'is', null)
         .where('j.generated_at', 'is not', null)
+        .where('r.cancelled_at', 'is', null)
         .orderBy('v.id')
         .execute(),
     )

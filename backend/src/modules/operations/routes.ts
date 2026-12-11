@@ -53,6 +53,19 @@ const releaseInput = z.discriminatedUnion('decision', [
   }),
 ])
 
+/**
+ * A manual status change: the target status and the reason, which is mandatory, because the
+ * change overrides what the payment and the shop decided.
+ */
+const statusChangeInput = z.strictObject({
+  status: z.enum(['PAID', 'CANCELLED']),
+  note: z
+    .string()
+    .trim()
+    .min(1, 'Note must not be empty')
+    .max(1000, 'Note must be at most 1000 characters'),
+})
+
 /** The admin who triggered an action; `requireAdmin` guarantees one. */
 function adminUserId(c: Context): number {
   const userId = c.var.principal?.userId
@@ -73,7 +86,7 @@ const orderListQuery = z.object({
  * The admin operations routes: the findings list (the open findings, or with `?resolved=true` the
  * ones resolved within the last seven days, which carry `resolvedAt` as well; any other value of
  * `resolved` is the open list), the order list with its e-mail filter, one order's timeline, and
- * the two admin actions (the payment recheck and the SPOD job release), plus the time of the last
+ * the three admin actions (the payment recheck, the manual status change, and the SPOD job release), plus the time of the last
  * scan (`lastScanAt`, `null` before the first one) and the admin menu's badge counts. The order routes share
  * `/api/admin/orders` with the order module's production PDF routes, the release shares
  * `/api/admin/production/jobs` with production's job routes. `requireAdmin` checks the CSRF pair
@@ -125,6 +138,21 @@ export function operationsRoutes(findings: FindingRepository, service: Operation
       conflict: 'The order has no payment',
     }),
   )
+
+  orders.post('/:orderId/status', orderIdParam, jsonBody(statusChangeInput), async (c) => {
+    const { status, note } = c.req.valid('json')
+    return respondResult(
+      c,
+      await service.changeStatus(c.req.valid('param').orderId, status, {
+        actorId: adminUserId(c),
+        note,
+      }),
+      {
+        notFound: ORDER_NOT_FOUND,
+        conflict: 'The order cannot move to this status',
+      },
+    )
+  })
 
   const jobs = new Hono()
   jobs.use(requireAdmin, noStore)

@@ -55,6 +55,7 @@ export function productionFindings(
       .selectFrom('production_requests')
       .select(['id', 'order_id', 'attempt_count', 'last_error_code', 'created_at'])
       .where('processed_at', 'is', null)
+      .where('cancelled_at', 'is', null)
       .orderBy('id')
       .execute()
     for (const request of requests) {
@@ -103,6 +104,7 @@ export function productionFindings(
       .where((eb) =>
         eb.or([eb('j.shipped_at', 'is', null), eb('o.create_state', '=', 'OUTCOME_UNKNOWN')]),
       )
+      .where('r.cancelled_at', 'is', null)
       .orderBy('j.id')
       .execute()
     for (const job of jobs) {
@@ -181,6 +183,7 @@ export function productionFindings(
       .select(['v.id', 'r.order_id', 'v.attempt_count', 'v.last_error_code', 'j.generated_at'])
       .where('v.delivered_at', 'is', null)
       .where('j.generated_at', 'is not', null)
+      .where('r.cancelled_at', 'is', null)
       .$narrowType<{ generated_at: NotNull }>()
       .orderBy('v.id')
       .execute()

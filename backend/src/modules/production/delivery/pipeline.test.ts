@@ -23,7 +23,7 @@ import {
 } from '../test-fixtures'
 import { sha256Hex } from '../pdf/renderer'
 import { createDeliveryStage } from './deliverer'
-import { requestProduction } from './requests'
+import { cancelProduction, requestProduction } from './requests'
 import { deliverOverSftp, type SftpDestination } from './sftp'
 
 const database = testDatabase()
@@ -300,6 +300,31 @@ describe('the production worker', () => {
     kit.catalog.set({ articleId: 3, variantId: 3 }, { supplierId: supplierA })
     await kit.worker.runOnce()
     expect((await jobs())[0]?.sha256).not.toBeNull()
+  })
+
+  test('a cancelled order is never split, and a cancelled job is neither generated nor delivered', async () => {
+    const cancel = (orderId: number) => write(database.db, (trx) => cancelProduction(trx, orderId))
+    const unsplit = await requestOrder()
+    await cancel(unsplit)
+    await kit.worker.runOnce()
+    expect(await requestState()).toMatchObject({ attempts: 0, processedAt: null })
+    expect(await jobs()).toEqual([])
+
+    await resetProduction(database.db)
+    supplierA = await seedSupplier(database.db, 'Tassenwerk')
+    kit.catalog.set({ articleId: 1, variantId: 1 }, { supplierId: supplierA })
+    await seedSftpDestination(database.db, { supplierId: supplierA, port: 1, fingerprint: 'x' })
+    const failing = await requestOrder([
+      line({ imagePath: image }),
+      line({ imagePath: join(kit.root, 'not-yet.png'), variantName: 'Schwarz' }),
+    ])
+    await kit.worker.runOnce()
+    expect((await jobs())[0]).toMatchObject({ attempts: 1, sha256: null })
+    await cancel(failing)
+    await writeFile(join(kit.root, 'not-yet.png'), await readFile(image))
+    await kit.worker.runOnce()
+    expect((await jobs())[0]).toMatchObject({ attempts: 1, sha256: null })
+    expect(await deliveries()).toMatchObject([{ attempts: 0 }])
   })
 
   test('a failed and a disabled destination stay open with their codes and recover', async () => {

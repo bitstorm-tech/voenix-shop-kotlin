@@ -25,6 +25,9 @@ const stamp = (value: string | null) => formatAdminStamp(value) ?? '—'
           {{ production.request.attemptCount }} · error
           {{ production.request.lastErrorCode ?? '—' }}
         </p>
+        <p v-if="production.request.cancelledAt" class="font-medium text-destructive">
+          Stopped {{ stamp(production.request.cancelledAt) }}: the order was cancelled.
+        </p>
       </Card>
 
       <p v-if="production.jobs.length === 0" class="text-sm text-muted-foreground">

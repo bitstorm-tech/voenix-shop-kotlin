@@ -20,7 +20,13 @@ import { createOrderTransitions } from './transitions'
 export type { MolliePayment, MolliePayments } from './payment/mollie'
 export type { OrderFinding } from './payment/repository'
 export type { StartPaymentOptions, StartPaymentResult } from './payment/service'
-export type { OrderAddress, OrderItemReference, PayableOrder, PlaceOrderInput } from './repository'
+export type {
+  ManualChange,
+  OrderAddress,
+  OrderItemReference,
+  PayableOrder,
+  PlaceOrderInput,
+} from './repository'
 export type { PayableResult, PlaceOrderResult, PrintImageReads } from './service'
 export type { CancelResult, PaidResult } from './transitions'
 
@@ -119,6 +125,11 @@ export function createOrderModule({
        * answers the order's `{ status, paymentStatus }` read again afterwards.
        */
       recheckPayment: payments.recheck,
+      /**
+       * An admin's manual status change (`PENDING` to `PAID`, any other to `CANCELLED`) with the
+       * mandatory reason, running every step of the new status; answers `{ status }`.
+       */
+      changeStatus: payments.changeStatus,
       /**
        * The admin timeline's order: the order with contact data and addresses (never the access
        * token), its payments, and its history; `undefined` for an unknown id.
