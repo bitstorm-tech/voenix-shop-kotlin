@@ -754,3 +754,95 @@ describe('orders.recheckPayment', () => {
     })
   })
 })
+
+describe('orders.changeStatus', () => {
+  const ADMIN = { actorId: 9, note: 'Per Überweisung bezahlt' }
+
+  const manualEvents = async () =>
+    (
+      await database.db
+        .selectFrom('order_events')
+        .select(['kind', 'actor_id', 'cause', 'note'])
+        .where('actor_type', '=', 'ADMIN')
+        .orderBy('id')
+        .execute()
+    ).map(({ kind, actor_id, cause, note }) => [kind, actor_id, cause, note])
+
+  test('PAID runs the paid transition with the reason and cancels the open Mollie payment', async () => {
+    const { module, order, calls } = await placed()
+    await module.orders.startPayment(order)
+
+    expect(await module.orders.changeStatus(order.orderId, 'PAID', ADMIN)).toEqual({
+      kind: 'ok',
+      value: { status: 'PAID', paymentCancelled: true },
+    })
+
+    expect(await orderStatus()).toBe('PAID')
+    expect(await count(database.db, 'production_requests')).toBe(1)
+    expect(await count(database.db, 'promotion_redemptions')).toBe(1)
+    expect(await count(database.db, 'email_jobs')).toBe(1)
+    expect(calls.cancel).toEqual(['tr_1_1'])
+    expect(await manualEvents()).toEqual([['ORDER_PAID', 9, 'MANUAL', ADMIN.note]])
+    expect(await module.orders.changeStatus(order.orderId, 'PAID', ADMIN)).toEqual({
+      kind: 'conflict',
+    })
+  })
+
+  test('CANCELLED of a pending order releases the reservation and cancels the open payment', async () => {
+    const { module, order, calls } = await placed()
+    await module.orders.startPayment(order)
+
+    expect(await module.orders.changeStatus(order.orderId, 'CANCELLED', ADMIN)).toEqual({
+      kind: 'ok',
+      value: { status: 'CANCELLED', paymentCancelled: true },
+    })
+
+    expect(await orderStatus()).toBe('CANCELLED')
+    expect(await count(database.db, 'promotion_reservations')).toBe(0)
+    expect(calls.cancel).toEqual(['tr_1_1'])
+    expect(await manualEvents()).toEqual([['ORDER_CANCELLED', 9, 'MANUAL', ADMIN.note]])
+    expect(await module.orders.changeStatus(order.orderId, 'PAID', ADMIN)).toEqual({
+      kind: 'conflict',
+    })
+    expect(await module.orders.changeStatus(order.orderId, 'CANCELLED', ADMIN)).toEqual({
+      kind: 'conflict',
+    })
+  })
+
+  test('CANCELLED of a paid order stops its production and leaves the paid payment alone', async () => {
+    const { module, order, report, calls } = await placed()
+    await module.orders.startPayment(order)
+    report('tr_1_1', { status: 'PAID' })
+    await module.orders.recheckPayment(order.orderId, ADMIN.actorId)
+
+    expect(await module.orders.changeStatus(order.orderId, 'CANCELLED', ADMIN)).toEqual({
+      kind: 'ok',
+      value: { status: 'CANCELLED', paymentCancelled: null },
+    })
+
+    expect(await orderStatus()).toBe('CANCELLED')
+    const request = await database.db
+      .selectFrom('production_requests')
+      .select('cancelled_at')
+      .executeTakeFirstOrThrow()
+    expect(request.cancelled_at).not.toBeNull()
+    expect(calls.cancel).toEqual([])
+  })
+
+  test('reports paymentCancelled: false when Mollie refuses to cancel an open payment', async () => {
+    const { module, order, mollie } = await placed()
+    await module.orders.startPayment(order)
+    mollie.cancel = () => Promise.resolve(false)
+
+    expect(await module.orders.changeStatus(order.orderId, 'PAID', ADMIN)).toEqual({
+      kind: 'ok',
+      value: { status: 'PAID', paymentCancelled: false },
+    })
+    expect(await orderStatus()).toBe('PAID')
+  })
+
+  test('an unknown order is notFound', async () => {
+    const { module } = await placed()
+    expect(await module.orders.changeStatus(99, 'CANCELLED', ADMIN)).toEqual({ kind: 'notFound' })
+  })
+})

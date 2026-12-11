@@ -59,6 +59,21 @@ export interface OrderEvent {
   actorId: number | null
   cause: string | null
   details: Record<string, string | number | null> | null
+  /** The admin's reason of a manual status change (cause `MANUAL`); `null` on every other event. */
+  note: string | null
+}
+
+/** The statuses an admin can move an order to by hand: `PAID` from `PENDING`, `CANCELLED` from any other. */
+export type ManualOrderStatus = Extract<OrderStatus, 'PAID' | 'CANCELLED'>
+
+/**
+ * The answer of a manual status change: the new status and whether an open Mollie payment was
+ * cancelled (`null` when no payment was under way, `false` when Mollie refused or could not be
+ * reached).
+ */
+export interface ManualStatusChange {
+  status: ManualOrderStatus
+  paymentCancelled: boolean | null
 }
 
 export interface OrderTimelineDelivery {
@@ -128,6 +143,8 @@ export interface OrderTimeline {
       lastErrorCode: string | null
       createdAt: string
       processedAt: string | null
+      /** Set when the order was cancelled: no stage works on the request or its jobs any more. */
+      cancelledAt: string | null
     } | null
     jobs: OrderTimelineJob[]
   }
@@ -278,6 +295,12 @@ export const useAdminOrdersStore = defineStore('admin-orders', () => {
   /** The failure of the last recheck, such as the `409` of an order without a payment. */
   const recheckError = shallowRef<Error | null>(null)
 
+  /** The answer of the last manual status change, or `null` before one. */
+  const statusChange = shallowRef<ManualStatusChange | null>(null)
+  const isChangingStatus = shallowRef(false)
+  /** The failure of the last manual status change, such as the `409` of a status already left. */
+  const statusChangeError = shallowRef<Error | null>(null)
+
   function reset() {
     documents.value = []
     loadedOrderId.value = null
@@ -356,14 +379,20 @@ export const useAdminOrdersStore = defineStore('admin-orders', () => {
   }
 
   /**
-   * The number of the most recently issued timeline load. Opening another order starts a second
-   * load before the first has answered; only the newest one may write the timeline state.
+   * The number of the most recently issued timeline load and the order it belongs to. Opening
+   * another order starts a second load before the first has answered; only the newest load may
+   * write the timeline state, while an in-flight action on the same order (such as a status change
+   * running alongside a payment recheck) stays current as long as the opened order has not changed.
    */
   let latestTimelineFetchId = 0
+  let timelineOrderId: number | null = null
+  const isCurrentTimelineOrder = (orderId: number) =>
+    timelineOrderId === null || timelineOrderId === orderId
 
   /** Everything known about one order; an unknown id ends in {@link OrderNotFoundError}. */
   async function fetchTimeline(orderId: number): Promise<void> {
     const fetchId = ++latestTimelineFetchId
+    timelineOrderId = orderId
     isTimelineLoading.value = true
     timelineError.value = null
     timeline.value = null
@@ -384,13 +413,15 @@ export const useAdminOrdersStore = defineStore('admin-orders', () => {
     }
   }
 
+  let latestRecheckId = 0
+
   /**
    * Asks for the order's payment now, through the same path as the webhook, and reloads the
-   * timeline, which then shows what the recheck changed. A timeline load started meanwhile, such
-   * as opening another order, makes the answer stale: it is then neither kept nor reloaded.
+   * timeline, which then shows what the recheck changed. Opening another order meanwhile makes the
+   * answer stale: it is then neither kept nor reloaded.
    */
   async function recheckPayment(orderId: number): Promise<void> {
-    const fetchId = latestTimelineFetchId
+    const recheckId = ++latestRecheckId
     isRechecking.value = true
     recheckError.value = null
     recheck.value = null
@@ -400,15 +431,53 @@ export const useAdminOrdersStore = defineStore('admin-orders', () => {
         `/api/admin/orders/${orderId}/payment/recheck`,
         { method: 'POST' },
       )
-      if (fetchId !== latestTimelineFetchId) return
+      if (!isCurrentTimelineOrder(orderId)) return
       recheck.value = answer
       await fetchTimeline(orderId)
     } catch (err) {
-      if (fetchId === latestTimelineFetchId) {
+      if (isCurrentTimelineOrder(orderId)) {
         recheckError.value = err instanceof Error ? err : new Error('Unknown error')
       }
     } finally {
-      isRechecking.value = false
+      if (recheckId === latestRecheckId) isRechecking.value = false
+    }
+  }
+
+  let latestStatusChangeId = 0
+
+  /**
+   * Moves the order by hand with the mandatory reason and reloads the timeline, which then shows
+   * the new status and its event. `true` when the backend accepted the change and the order is
+   * still the one currently opened. Opening another order meanwhile makes the answer stale: it is
+   * then neither kept nor reloaded. A concurrent reload of the same order (such as a payment
+   * recheck finishing) does not drop the answer.
+   */
+  async function changeStatus(
+    orderId: number,
+    status: ManualOrderStatus,
+    note: string,
+  ): Promise<boolean> {
+    const changeId = ++latestStatusChangeId
+    isChangingStatus.value = true
+    statusChangeError.value = null
+    statusChange.value = null
+
+    try {
+      const answer = await fetchJson<ManualStatusChange>(`/api/admin/orders/${orderId}/status`, {
+        method: 'POST',
+        body: { status, note },
+      })
+      if (!isCurrentTimelineOrder(orderId)) return false
+      statusChange.value = answer
+      await fetchTimeline(orderId)
+      return true
+    } catch (err) {
+      if (isCurrentTimelineOrder(orderId)) {
+        statusChangeError.value = err instanceof Error ? err : new Error('Unknown error')
+      }
+      return false
+    } finally {
+      if (changeId === latestStatusChangeId) isChangingStatus.value = false
     }
   }
 
@@ -425,6 +494,10 @@ export const useAdminOrdersStore = defineStore('admin-orders', () => {
     isRechecking,
     recheckError,
     recheckPayment,
+    statusChange,
+    isChangingStatus,
+    statusChangeError,
+    changeStatus,
     documents,
     loadedOrderId,
     isLoading,

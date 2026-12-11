@@ -23,12 +23,14 @@ import type { AdminJob, SpodReleaseBody } from '@/stores/admin/fulfillment'
  * reference matches and the decision is complete.
  */
 interface Props {
-  job: AdminJob | null
+  job: Pick<AdminJob, 'jobId' | 'orderId'> | null
+  cancelled?: boolean
   submitting?: boolean
   error?: string | null
 }
 
 const props = withDefaults(defineProps<Props>(), {
+  cancelled: false,
   submitting: false,
   error: null,
 })
@@ -88,7 +90,13 @@ function confirmRelease() {
     <DialogContent @interact-outside.prevent class="w-[calc(100%-2rem)] max-w-lg rounded-xl">
       <DialogHeader>
         <DialogTitle>Release {{ reference }}</DialogTitle>
-        <DialogDescription>
+        <DialogDescription v-if="cancelled">
+          Twice in a row nobody learned whether the partner created this order. This order is
+          cancelled, so releasing clears the quarantine without creating or confirming a partner
+          order. Search the partner's backoffice for {{ reference }} first and cancel any existing
+          order there.
+        </DialogDescription>
+        <DialogDescription v-else>
           Twice in a row nobody learned whether the partner created this order. Search the partner's
           backoffice for {{ reference }} first: releasing starts a paid production, and a wrong
           order id confirms somebody else's order.
@@ -107,10 +115,18 @@ function confirmRelease() {
             @update:model-value="decision = $event as 'NOT_CREATED' | 'CREATED'"
           >
             <RadioGroupItem value="NOT_CREATED" data-testid="release-not-created">
-              No order with this reference: create it again
+              {{
+                cancelled
+                  ? 'No order with this reference: clear quarantine'
+                  : 'No order with this reference: create it again'
+              }}
             </RadioGroupItem>
             <RadioGroupItem value="CREATED" data-testid="release-created">
-              Exactly one order: adopt its id and confirm it
+              {{
+                cancelled
+                  ? 'An order exists: record its partner id without confirming'
+                  : 'Exactly one order: adopt its id and confirm it'
+              }}
             </RadioGroupItem>
           </RadioGroup>
         </div>

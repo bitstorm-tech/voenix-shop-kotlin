@@ -82,7 +82,11 @@ export function createFulfillmentRepository(
         let query = jobsQuery(trx)
         if (supplierId !== null) query = query.where('j.supplier_id', '=', supplierId)
         return status === 'OPEN'
-          ? query.where('j.shipped_at', 'is', null).orderBy('j.id').execute()
+          ? query
+              .where('j.shipped_at', 'is', null)
+              .where('r.cancelled_at', 'is', null)
+              .orderBy('j.id')
+              .execute()
           : query
               .where('j.shipped_at', 'is not', null)
               .orderBy('j.shipped_at', 'desc')

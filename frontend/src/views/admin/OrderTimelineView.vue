@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
-import { CreditCard, RefreshCw } from 'lucide-vue-next'
+import { computed, onMounted, shallowRef, watch } from 'vue'
+import { Ban, CircleCheck, CreditCard, RefreshCw } from 'lucide-vue-next'
+import ReleaseSpodJobDialog from '@/components/admin/logistics/ReleaseSpodJobDialog.vue'
 import OperationsFindingsTable from '@/components/admin/operations/OperationsFindingsTable.vue'
 import AdminProductionPdfSection from '@/components/admin/orders/AdminProductionPdfSection.vue'
+import OrderStatusChangeDialog from '@/components/admin/orders/OrderStatusChangeDialog.vue'
 import OrderTimelineOrder from '@/components/admin/orders/OrderTimelineOrder.vue'
 import OrderTimelineProduction from '@/components/admin/orders/OrderTimelineProduction.vue'
 import AdminPageHeader from '@/components/admin/shared/AdminPageHeader.vue'
+import ShipJobDialog from '@/components/shared/ShipJobDialog.vue'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -18,13 +21,28 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatAdminStamp } from '@/lib/adminStamp'
+import { ApiError, type ApiFieldErrors } from '@/lib/api'
 import { formatPrice } from '@/lib/formatPrice'
-import { orderNumber } from '@/lib/fulfillment'
-import { OrderNotFoundError, type OrderEvent, useAdminOrdersStore } from '@/stores/admin/orders'
+import {
+  JobAlreadyShippedError,
+  JobNotFoundError,
+  JobNotReadyError,
+  orderNumber,
+  type ShipJobPayload,
+} from '@/lib/fulfillment'
+import { useAdminFulfillmentStore, type SpodReleaseBody } from '@/stores/admin/fulfillment'
+import {
+  OrderNotFoundError,
+  type ManualOrderStatus,
+  type OrderEvent,
+  type OrderTimelineJob,
+  useAdminOrdersStore,
+} from '@/stores/admin/orders'
 
 const props = defineProps<{ orderId: number }>()
 
 const ordersStore = useAdminOrdersStore()
+const fulfillmentStore = useAdminFulfillmentStore()
 
 const timeline = computed(() => ordersStore.timeline)
 
@@ -56,6 +74,141 @@ function recheckPayment() {
   void ordersStore.recheckPayment(props.orderId)
 }
 
+/** The status the open change dialog moves the order to; `null` while it is closed. */
+const statusTarget = shallowRef<ManualOrderStatus | null>(null)
+const isStatusDialogOpen = computed({
+  get: () => statusTarget.value !== null,
+  set: (isOpen) => {
+    if (!isOpen) statusTarget.value = null
+  },
+})
+const orderStatus = computed(() => timeline.value?.order.status ?? null)
+
+function openStatusChange(status: ManualOrderStatus) {
+  ordersStore.statusChangeError = null
+  statusTarget.value = status
+}
+
+async function changeStatus(note: string) {
+  if (statusTarget.value === null) return
+  const orderId = props.orderId
+  if (
+    (await ordersStore.changeStatus(orderId, statusTarget.value, note)) &&
+    props.orderId === orderId
+  ) {
+    statusTarget.value = null
+  }
+}
+
+/** The prepared job the open ship dialog reports on; `null` while it is closed. */
+const shipTarget = shallowRef<{ jobId: number; orderId: number; supplierId: number } | null>(null)
+const isShipDialogOpen = computed({
+  get: () => shipTarget.value !== null,
+  set: (isOpen) => {
+    if (!isOpen) shipTarget.value = null
+  },
+})
+const shipFieldErrors = shallowRef<ApiFieldErrors>({})
+const shipGeneralError = shallowRef<string | null>(null)
+const shipNotice = shallowRef<string | null>(null)
+
+function openShipDialog(job: OrderTimelineJob) {
+  shipFieldErrors.value = {}
+  shipGeneralError.value = null
+  shipNotice.value = null
+  shipTarget.value = { jobId: job.jobId, orderId: props.orderId, supplierId: job.supplierId }
+}
+
+async function shipJob(payload: ShipJobPayload) {
+  const target = shipTarget.value
+  if (target === null) return
+  const orderId = target.orderId
+  shipFieldErrors.value = {}
+  shipGeneralError.value = null
+
+  try {
+    await fulfillmentStore.ship(target.jobId, payload)
+    if (props.orderId !== orderId) return
+    shipTarget.value = null
+    await ordersStore.fetchTimeline(orderId)
+  } catch (error) {
+    if (props.orderId !== orderId) return
+    if (error instanceof JobAlreadyShippedError) {
+      shipTarget.value = null
+      shipNotice.value = 'This job has already been shipped. The timeline has been reloaded.'
+      await ordersStore.fetchTimeline(orderId)
+      return
+    }
+    if (error instanceof JobNotReadyError) {
+      shipTarget.value = null
+      shipNotice.value = 'This job is not ready to be shipped yet. The timeline has been reloaded.'
+      await ordersStore.fetchTimeline(orderId)
+      return
+    }
+    if (error instanceof JobNotFoundError) {
+      shipTarget.value = null
+      shipNotice.value = 'This job no longer exists. The timeline has been reloaded.'
+      await ordersStore.fetchTimeline(orderId)
+      return
+    }
+    if (error instanceof ApiError && error.status === 400) {
+      shipFieldErrors.value = error.fieldErrors
+      shipGeneralError.value =
+        Object.keys(error.fieldErrors).length > 0 ? null : error.message || 'Invalid shipping data.'
+      return
+    }
+    shipGeneralError.value =
+      error instanceof Error && error.message !== ''
+        ? error.message
+        : 'The shipment could not be reported.'
+  }
+}
+
+/** The quarantined SPOD job the open release dialog acts on; `null` while it is closed. */
+const releaseTarget = shallowRef<{ jobId: number; orderId: number } | null>(null)
+const isReleaseDialogOpen = computed({
+  get: () => releaseTarget.value !== null,
+  set: (isOpen) => {
+    if (!isOpen) releaseTarget.value = null
+  },
+})
+const releasingJobId = shallowRef<number | null>(null)
+const releaseError = shallowRef<string | null>(null)
+const releaseNotice = shallowRef<string | null>(null)
+
+function openReleaseDialog(job: OrderTimelineJob) {
+  releaseError.value = null
+  releaseNotice.value = null
+  releaseTarget.value = { jobId: job.jobId, orderId: props.orderId }
+}
+
+async function releaseSpodJob(body: SpodReleaseBody) {
+  const target = releaseTarget.value
+  if (target === null || releasingJobId.value === target.jobId) return
+  const orderId = target.orderId
+  releasingJobId.value = target.jobId
+  releaseError.value = null
+
+  try {
+    await fulfillmentStore.releaseSpodJob(target.jobId, body)
+    if (props.orderId !== orderId) return
+    releaseTarget.value = null
+    await ordersStore.fetchTimeline(orderId)
+  } catch (error) {
+    if (props.orderId !== orderId) return
+    if (error instanceof ApiError && error.status === 409) {
+      releaseTarget.value = null
+      releaseNotice.value = `${error.message}. The timeline has been reloaded.`
+      await ordersStore.fetchTimeline(orderId)
+      return
+    }
+    releaseError.value =
+      error instanceof Error && error.message !== '' ? error.message : 'The job was not released.'
+  } finally {
+    if (releasingJobId.value === target.jobId) releasingJobId.value = null
+  }
+}
+
 function reload() {
   void ordersStore.fetchTimeline(props.orderId)
   void ordersStore.fetchProductionPdfs(props.orderId)
@@ -63,9 +216,19 @@ function reload() {
 
 /** Opens the order: the router reuses this view between orders, so a changed id opens again. */
 function open() {
-  // A recheck answer belongs to the order it was asked for, not to the next one opened.
+  // Recheck, status-change, shipment, and SPOD-release state belongs to the order it was asked for.
   ordersStore.recheck = null
   ordersStore.recheckError = null
+  ordersStore.statusChange = null
+  ordersStore.statusChangeError = null
+  statusTarget.value = null
+  shipTarget.value = null
+  shipFieldErrors.value = {}
+  shipGeneralError.value = null
+  shipNotice.value = null
+  releaseTarget.value = null
+  releaseError.value = null
+  releaseNotice.value = null
   reload()
 }
 
@@ -89,6 +252,26 @@ watch(() => props.orderId, open)
           {{ ordersStore.isRechecking ? 'Asking Mollie...' : 'Recheck payment' }}
         </Button>
         <Button
+          v-if="orderStatus === 'PENDING'"
+          variant="outline"
+          size="sm"
+          data-testid="mark-paid"
+          @click="openStatusChange('PAID')"
+        >
+          <CircleCheck class="size-4" />
+          Mark as paid
+        </Button>
+        <Button
+          v-if="orderStatus !== null && orderStatus !== 'CANCELLED'"
+          variant="outline"
+          size="sm"
+          data-testid="cancel-order"
+          @click="openStatusChange('CANCELLED')"
+        >
+          <Ban class="size-4" />
+          Cancel order
+        </Button>
+        <Button
           variant="outline"
           size="sm"
           :disabled="ordersStore.isTimelineLoading"
@@ -107,6 +290,51 @@ watch(() => props.orderId, open)
     <Alert v-if="ordersStore.recheckError" variant="destructive" data-testid="recheck-error">
       {{ ordersStore.recheckError.message || 'The payment could not be rechecked.' }}
     </Alert>
+    <Alert
+      v-if="ordersStore.statusChange?.paymentCancelled === false"
+      variant="warning"
+      data-testid="status-change-payment-warning"
+    >
+      The order is now {{ ordersStore.statusChange.status }}, but its open Mollie payment could not
+      be cancelled. Check the payment in Mollie so the customer does not pay it.
+    </Alert>
+    <Alert v-if="shipNotice" variant="info" data-testid="ship-notice">
+      {{ shipNotice }}
+    </Alert>
+    <Alert v-if="releaseNotice" variant="info" data-testid="release-notice">
+      {{ releaseNotice }}
+    </Alert>
+
+    <OrderStatusChangeDialog
+      v-if="statusTarget !== null"
+      v-model:open="isStatusDialogOpen"
+      :status="statusTarget"
+      :saving="ordersStore.isChangingStatus"
+      :error="
+        ordersStore.statusChangeError &&
+        (ordersStore.statusChangeError.message || 'The status could not be changed.')
+      "
+      @confirm="changeStatus"
+    />
+
+    <ShipJobDialog
+      v-model:open="isShipDialogOpen"
+      :job="shipTarget"
+      :supplier-name="shipTarget ? `Supplier #${shipTarget.supplierId}` : null"
+      :submitting="fulfillmentStore.shippingJobId === shipTarget?.jobId"
+      :field-errors="shipFieldErrors"
+      :general-error="shipGeneralError"
+      @confirm="shipJob"
+    />
+
+    <ReleaseSpodJobDialog
+      v-model:open="isReleaseDialogOpen"
+      :job="releaseTarget"
+      :cancelled="timeline?.production.request?.cancelledAt != null"
+      :submitting="releasingJobId === releaseTarget?.jobId"
+      :error="releaseError"
+      @confirm="releaseSpodJob"
+    />
 
     <Alert v-if="timelineError" variant="destructive">{{ timelineError }}</Alert>
 
@@ -158,7 +386,11 @@ watch(() => props.orderId, open)
       </Card>
 
       <h2 class="pt-2 text-lg font-semibold">Production</h2>
-      <OrderTimelineProduction :production="timeline.production" />
+      <OrderTimelineProduction
+        :production="timeline.production"
+        @ship="openShipDialog"
+        @release="openReleaseDialog"
+      />
 
       <h2 class="pt-2 text-lg font-semibold">Mails</h2>
       <Card v-if="timeline.emails.length === 0" class="p-4 text-sm text-muted-foreground">
@@ -210,6 +442,7 @@ watch(() => props.orderId, open)
               <TableHead>Actor</TableHead>
               <TableHead>Cause</TableHead>
               <TableHead>Details</TableHead>
+              <TableHead>Note</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -221,6 +454,7 @@ watch(() => props.orderId, open)
               <TableCell>{{ actor(event) }}</TableCell>
               <TableCell class="text-muted-foreground">{{ event.cause ?? '—' }}</TableCell>
               <TableCell class="text-muted-foreground">{{ details(event) || '—' }}</TableCell>
+              <TableCell class="whitespace-pre-wrap">{{ event.note ?? '—' }}</TableCell>
             </TableRow>
           </TableBody>
         </Table>

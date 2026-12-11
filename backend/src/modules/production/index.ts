@@ -7,7 +7,7 @@ import type { SupplierAccounts } from '@/platform/auth/auth'
 import type { Tables } from '@/platform/db/database'
 import { createSecretBox } from '@/platform/secret-box'
 import type { Settings } from '@/platform/settings'
-import { requestProduction } from './delivery/requests'
+import { cancelProduction, requestProduction } from './delivery/requests'
 import { createProductionWorker } from './delivery/worker'
 import { productionFindings } from './findings'
 import { createFulfillmentRepository } from './fulfillment/repository'
@@ -50,7 +50,7 @@ export type {
   ProductionPdfResult,
 } from './pdf/generator'
 export type { ProductionPdfError } from './pdf/renderer'
-export { customerShippingOfOrders, requestProduction }
+export { cancelProduction, customerShippingOfOrders, requestProduction }
 
 /**
  * The production module: destinations, the durable pipeline (split, PDF generation, SFTP delivery,

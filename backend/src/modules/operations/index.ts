@@ -20,7 +20,7 @@ import { createOperationsWorker } from './worker'
  * `settings.alertEmails` through the outbox, and the admin route lists them. The admin order list
  * and the timeline of one order are assembled from `orders.adminOrders` / `orders.adminOrder`,
  * `production.ofOrder`, `outbox.ofOrder`, and the findings of the order; the two admin actions
- * delegate to `orders.recheckPayment` and `production.releaseSpodJob`. Nothing
+ * delegate to `orders.recheckPayment`, `orders.changeStatus`, and `production.releaseSpodJob`. Nothing
  * imports this module. The composition root creates it after order and production, mounts
  * `routes`, and starts and stops `worker` next to the other two workers.
  */
@@ -36,7 +36,12 @@ export function createOperationsModule({
   db: Kysely<Tables>
   orders: Pick<
     Orders,
-    'findings' | 'reconcilePayments' | 'adminOrder' | 'adminOrders' | 'recheckPayment'
+    | 'findings'
+    | 'reconcilePayments'
+    | 'adminOrder'
+    | 'adminOrders'
+    | 'recheckPayment'
+    | 'changeStatus'
   >
   production: Pick<
     ProductionModule,

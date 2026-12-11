@@ -1,10 +1,17 @@
 <script setup lang="ts">
+import { ShieldAlert, Truck } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { formatAdminStamp } from '@/lib/adminStamp'
-import type { OrderTimeline } from '@/stores/admin/orders'
+import type { OrderTimeline, OrderTimelineJob } from '@/stores/admin/orders'
 
 defineProps<{ production: OrderTimeline['production'] }>()
+
+const emit = defineEmits<{
+  ship: [job: OrderTimelineJob]
+  release: [job: OrderTimelineJob]
+}>()
 
 /** A stamp, or the dash of a stage that has not happened. */
 const stamp = (value: string | null) => formatAdminStamp(value) ?? '—'
@@ -25,6 +32,9 @@ const stamp = (value: string | null) => formatAdminStamp(value) ?? '—'
           {{ production.request.attemptCount }} · error
           {{ production.request.lastErrorCode ?? '—' }}
         </p>
+        <p v-if="production.request.cancelledAt" class="font-medium text-destructive">
+          Stopped {{ stamp(production.request.cancelledAt) }}: the order was cancelled.
+        </p>
       </Card>
 
       <p v-if="production.jobs.length === 0" class="text-sm text-muted-foreground">
@@ -37,10 +47,34 @@ const stamp = (value: string | null) => formatAdminStamp(value) ?? '—'
         class="space-y-2 p-4 text-sm"
         data-testid="timeline-job"
       >
-        <div class="flex flex-wrap items-center gap-2">
-          <p class="font-medium">Job #{{ job.jobId }}</p>
-          <Badge variant="muted">{{ job.fulfillmentChannel }}</Badge>
-          <span class="text-muted-foreground">Supplier #{{ job.supplierId }}</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <p class="font-medium">Job #{{ job.jobId }}</p>
+            <Badge variant="muted">{{ job.fulfillmentChannel }}</Badge>
+            <span class="text-muted-foreground">Supplier #{{ job.supplierId }}</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <Button
+              v-if="job.spod?.createState === 'OUTCOME_UNKNOWN'"
+              variant="outline"
+              size="sm"
+              data-testid="timeline-release-spod-job"
+              @click="emit('release', job)"
+            >
+              <ShieldAlert class="size-4" />
+              Release
+            </Button>
+            <Button
+              v-if="job.preparedAt !== null && job.shippedAt === null"
+              variant="outline"
+              size="sm"
+              data-testid="timeline-ship-job"
+              @click="emit('ship', job)"
+            >
+              <Truck class="size-4" />
+              Mark as shipped
+            </Button>
+          </div>
         </div>
         <p class="text-muted-foreground">
           Generated {{ stamp(job.generatedAt) }} (attempts {{ job.generationAttemptCount }}, error

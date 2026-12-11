@@ -43,9 +43,10 @@ const columns = [
 
 /**
  * A payment that needs operator attention: still under way an hour after it was started
- * (`PAYMENT_UNRESOLVED`, probably a lost webhook), paid while its order is not
- * (`PAYMENT_PAID_ORDER_UNPAID`: the amount differed, or the order was cancelled), or subject to a
- * Mollie chargeback (`PAYMENT_CHARGEBACK`).
+ * (`PAYMENT_UNRESOLVED`, probably a lost webhook), paid while its order is not and still awaiting a
+ * refund (`PAYMENT_PAID_ORDER_UNPAID`: full refund required on mismatches/non-manual cancellations,
+ * any refund closes it on a deliberate manual cancellation), or subject to a Mollie chargeback
+ * (`PAYMENT_CHARGEBACK`).
  */
 export interface OrderFinding {
   kind: 'PAYMENT_UNRESOLVED' | 'PAYMENT_PAID_ORDER_UNPAID' | 'PAYMENT_CHARGEBACK'
@@ -99,14 +100,26 @@ export function createPaymentRepository(db: Kysely<Tables>) {
         trx
           .selectFrom('payments as p')
           .innerJoin('orders as o', 'o.id', 'p.order_id')
-          .select([
+          .select((eb) => [
             'p.id',
             'p.order_id',
             'p.status',
+            'p.amount_cents',
+            'p.refunded_amount_cents',
             'p.charged_back_amount_cents',
             'p.created_at',
             'p.updated_at',
             'o.status as order_status',
+            eb
+              .exists(
+                eb
+                  .selectFrom('order_events as e')
+                  .select('e.id')
+                  .whereRef('e.order_id', '=', 'o.id')
+                  .where('e.kind', '=', 'ORDER_CANCELLED')
+                  .where('e.cause', '=', 'MANUAL'),
+              )
+              .as('manually_cancelled'),
           ])
           .where((eb) =>
             eb.or([
@@ -115,7 +128,25 @@ export function createPaymentRepository(db: Kysely<Tables>) {
                 eb('p.status', 'in', UNDER_WAY_STATUSES),
                 eb('p.created_at', '<', unresolvedBefore),
               ]),
-              eb.and([eb('p.status', '=', 'PAID'), eb('o.status', '<>', 'PAID')]),
+              eb.and([
+                eb('p.status', '=', 'PAID'),
+                eb('o.status', '<>', 'PAID'),
+                eb('p.refunded_amount_cents', '<', eb.ref('p.amount_cents')),
+                eb.or([
+                  eb('p.refunded_amount_cents', '=', 0),
+                  eb('o.status', '<>', 'CANCELLED'),
+                  eb.not(
+                    eb.exists(
+                      eb
+                        .selectFrom('order_events as e')
+                        .select('e.id')
+                        .whereRef('e.order_id', '=', 'o.id')
+                        .where('e.kind', '=', 'ORDER_CANCELLED')
+                        .where('e.cause', '=', 'MANUAL'),
+                    ),
+                  ),
+                ]),
+              ]),
               eb('p.charged_back_amount_cents', '>', 0),
             ]),
           )
@@ -138,7 +169,12 @@ export function createPaymentRepository(db: Kysely<Tables>) {
             lastErrorCode: null,
           })
         }
-        if (row.status === 'PAID' && row.order_status !== 'PAID') {
+        const refundedEnough =
+          row.refunded_amount_cents >= row.amount_cents ||
+          (row.order_status === 'CANCELLED' &&
+            row.manually_cancelled &&
+            row.refunded_amount_cents > 0)
+        if (row.status === 'PAID' && row.order_status !== 'PAID' && !refundedEnough) {
           findings.push({
             kind: 'PAYMENT_PAID_ORDER_UNPAID',
             subject: { type: 'PAYMENT', id: row.id },

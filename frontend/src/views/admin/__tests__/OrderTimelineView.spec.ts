@@ -19,6 +19,10 @@ const ordersState = reactive({
   isRechecking: false,
   recheckError: null as Error | null,
   recheckPayment: vi.fn(),
+  statusChange: null as { status: string; paymentCancelled: boolean | null } | null,
+  isChangingStatus: false,
+  statusChangeError: null as Error | null,
+  changeStatus: vi.fn(),
   documents: [] as ProductionPdfInfo[],
   loadedOrderId: null as number | null,
   isLoading: false,
@@ -26,6 +30,20 @@ const ordersState = reactive({
   error: null as Error | null,
   fetchProductionPdfs: vi.fn(),
   downloadProductionPdf: vi.fn(),
+})
+
+const fulfillmentState = reactive({
+  shippingJobId: null as number | null,
+  ship: vi.fn(),
+  releaseSpodJob: vi.fn(),
+})
+
+vi.mock('@/stores/admin/fulfillment', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/stores/admin/fulfillment')>()
+  return {
+    ...actual,
+    useAdminFulfillmentStore: () => fulfillmentState,
+  }
 })
 
 vi.mock('@/stores/admin/orders', async (importOriginal) => {
@@ -91,7 +109,14 @@ const timeline: OrderTimeline = {
     },
   ],
   production: {
-    request: { id: 3, attemptCount: 1, lastErrorCode: null, createdAt: AT, processedAt: AT },
+    request: {
+      id: 3,
+      attemptCount: 1,
+      lastErrorCode: null,
+      createdAt: AT,
+      processedAt: AT,
+      cancelledAt: null,
+    },
     jobs: [
       {
         jobId: 5,
@@ -163,6 +188,7 @@ const timeline: OrderTimeline = {
       actorId: null,
       cause: 'WEBHOOK',
       details: { paymentId: 1, from: 'OPEN', to: 'PAID' },
+      note: null,
     },
     {
       id: 2,
@@ -172,6 +198,7 @@ const timeline: OrderTimeline = {
       actorId: 11,
       cause: null,
       details: { jobId: 5, carrier: null },
+      note: null,
     },
   ],
   findings: [
@@ -217,11 +244,17 @@ beforeEach(() => {
   ordersState.recheckPayment.mockReset().mockImplementation(async () => {
     ordersState.recheck = { status: 'PAID', paymentStatus: 'PAID' }
   })
+  ordersState.statusChange = null
+  ordersState.statusChangeError = null
+  ordersState.changeStatus.mockReset().mockResolvedValue(true)
   ordersState.documents = [{ supplierId: 1, fileName: 'ORD-42.pdf' }]
   ordersState.loadedOrderId = 42
   ordersState.isLoading = false
   ordersState.error = null
   ordersState.fetchProductionPdfs.mockReset().mockResolvedValue([])
+  fulfillmentState.shippingJobId = null
+  fulfillmentState.ship.mockReset().mockResolvedValue({})
+  fulfillmentState.releaseSpodJob.mockReset().mockResolvedValue({})
 })
 
 describe('OrderTimelineView', () => {
@@ -311,6 +344,11 @@ describe('OrderTimelineView', () => {
   it('opens the next order when the router reuses the view for another order id', async () => {
     const wrapper = await mountView()
     ordersState.recheck = { status: 'PAID', paymentStatus: 'PAID' }
+    ordersState.statusChange = { status: 'PAID', paymentCancelled: false }
+
+    await wrapper.find('[data-testid="cancel-order"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-testid="status-change-confirm"]')).not.toBeNull()
 
     await wrapper.setProps({ orderId: 43 })
     await flushPromises()
@@ -318,7 +356,33 @@ describe('OrderTimelineView', () => {
     expect(ordersState.fetchTimeline).toHaveBeenLastCalledWith(43)
     expect(ordersState.fetchProductionPdfs).toHaveBeenLastCalledWith(43)
     expect(ordersState.recheck).toBeNull()
+    expect(ordersState.statusChange).toBeNull()
+    expect(document.querySelector('[data-testid="status-change-confirm"]')).toBeNull()
     expect(wrapper.find('h1').text()).toBe('ORD-43')
+  })
+
+  it('warns when the status changed but the open Mollie payment could not be cancelled', async () => {
+    ordersState.timeline = { ...timeline, order: { ...timeline.order, status: 'PENDING' } }
+    ordersState.changeStatus.mockImplementation(async () => {
+      ordersState.statusChange = { status: 'PAID', paymentCancelled: false }
+      return true
+    })
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="status-change-payment-warning"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="mark-paid"]').trigger('click')
+    await flushPromises()
+    const note = document.querySelector<HTMLTextAreaElement>('[data-testid="status-change-note"]')
+    if (note === null) throw new Error('The reason field is missing')
+    note.value = 'Per Überweisung bezahlt'
+    note.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="status-change-confirm"]')?.click()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="status-change-payment-warning"]').text()).toContain(
+      'open Mollie payment could not be cancelled',
+    )
   })
 
   it('shows why a recheck was refused', async () => {
@@ -331,5 +395,144 @@ describe('OrderTimelineView', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="recheck-error"]').text()).toBe('The order has no payment')
+  })
+
+  it('cancels the order only with a reason and shows the reason in the history', async () => {
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="mark-paid"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="cancel-order"]').trigger('click')
+    await flushPromises()
+    const confirm = document.querySelector<HTMLButtonElement>(
+      '[data-testid="status-change-confirm"]',
+    )
+    confirm?.click()
+    await flushPromises()
+    expect(ordersState.changeStatus).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('A reason is required.')
+
+    const note = document.querySelector<HTMLTextAreaElement>('[data-testid="status-change-note"]')
+    if (note === null) throw new Error('The reason field is missing')
+    note.value = '  Kunde hat storniert '
+    note.dispatchEvent(new Event('input'))
+    await flushPromises()
+    confirm?.click()
+    await flushPromises()
+    expect(ordersState.changeStatus).toHaveBeenCalledWith(42, 'CANCELLED', 'Kunde hat storniert')
+    expect(document.querySelector('[data-testid="status-change-confirm"]')).toBeNull()
+
+    ordersState.timeline = {
+      ...timeline,
+      order: { ...timeline.order, status: 'CANCELLED' },
+      events: [
+        {
+          id: 3,
+          occurredAt: AT,
+          kind: 'ORDER_CANCELLED',
+          actorType: 'ADMIN',
+          actorId: 11,
+          cause: 'MANUAL',
+          details: null,
+          note: 'Kunde hat storniert',
+        },
+      ],
+    }
+    await flushPromises()
+    expect(wrapper.find('[data-testid="cancel-order"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="timeline-event"]').text()).toContain('Kunde hat storniert')
+  })
+
+  it('offers marking a pending order as paid and keeps the dialog open on a refusal', async () => {
+    ordersState.timeline = { ...timeline, order: { ...timeline.order, status: 'PENDING' } }
+    ordersState.changeStatus.mockImplementation(async () => {
+      ordersState.statusChangeError = new Error('The order cannot move to this status')
+      return false
+    })
+    const wrapper = await mountView()
+
+    await wrapper.find('[data-testid="mark-paid"]').trigger('click')
+    await flushPromises()
+    const note = document.querySelector<HTMLTextAreaElement>('[data-testid="status-change-note"]')
+    if (note === null) throw new Error('The reason field is missing')
+    note.value = 'Per Überweisung bezahlt'
+    note.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="status-change-confirm"]')?.click()
+    await flushPromises()
+
+    expect(ordersState.changeStatus).toHaveBeenCalledWith(42, 'PAID', 'Per Überweisung bezahlt')
+    expect(document.querySelector('[data-testid="status-change-error"]')?.textContent).toContain(
+      'The order cannot move to this status',
+    )
+  })
+
+  it('lets an admin mark a prepared unshipped job as shipped from the timeline, even on a cancelled order', async () => {
+    ordersState.timeline = {
+      ...timeline,
+      order: { ...timeline.order, status: 'CANCELLED' },
+      production: {
+        request: { ...timeline.production.request!, cancelledAt: AT },
+        jobs: [
+          { ...timeline.production.jobs[0]!, preparedAt: AT, shippedAt: null },
+          { ...timeline.production.jobs[1]!, preparedAt: null, shippedAt: null },
+        ],
+      },
+    }
+    const wrapper = await mountView()
+
+    const shipButtons = wrapper.findAll('[data-testid="timeline-ship-job"]')
+    expect(shipButtons).toHaveLength(1)
+
+    await shipButtons[0]!.trigger('click')
+    await flushPromises()
+    const tracking = document.querySelector<HTMLInputElement>('#ship-tracking-number')
+    if (tracking === null) throw new Error('The tracking number field is missing')
+    tracking.value = '00340434161094042557'
+    tracking.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="confirm-ship"]')?.click()
+    await flushPromises()
+
+    expect(fulfillmentState.ship).toHaveBeenCalledWith(5, {
+      carrier: null,
+      trackingNumber: '00340434161094042557',
+    })
+    expect(ordersState.fetchTimeline).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-testid="confirm-ship"]')).toBeNull()
+  })
+
+  it('lets an admin release a quarantined SPOD job from the timeline, even on a cancelled order', async () => {
+    ordersState.timeline = {
+      ...timeline,
+      order: { ...timeline.order, status: 'CANCELLED' },
+      production: {
+        request: { ...timeline.production.request!, cancelledAt: AT },
+        jobs: timeline.production.jobs,
+      },
+    }
+    const wrapper = await mountView()
+
+    const releaseButtons = wrapper.findAll('[data-testid="timeline-release-spod-job"]')
+    expect(releaseButtons).toHaveLength(1)
+
+    await releaseButtons[0]!.trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('This order is cancelled')
+    document.querySelector<HTMLButtonElement>('[data-testid="release-not-created"]')?.click()
+    await flushPromises()
+    const confirmation = document.querySelector<HTMLInputElement>('#release-confirmation')
+    if (confirmation === null) throw new Error('The confirmation field is missing')
+    confirmation.value = 'ORD-42-JOB-6'
+    confirmation.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="confirm-release"]')?.click()
+    await flushPromises()
+
+    expect(fulfillmentState.releaseSpodJob).toHaveBeenCalledWith(6, {
+      decision: 'NOT_CREATED',
+      confirmation: 'ORD-42-JOB-6',
+    })
+    expect(ordersState.fetchTimeline).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-testid="confirm-release"]')).toBeNull()
   })
 })
