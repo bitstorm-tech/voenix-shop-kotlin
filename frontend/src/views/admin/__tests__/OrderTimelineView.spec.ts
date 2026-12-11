@@ -32,6 +32,19 @@ const ordersState = reactive({
   downloadProductionPdf: vi.fn(),
 })
 
+const fulfillmentState = reactive({
+  shippingJobId: null as number | null,
+  ship: vi.fn(),
+})
+
+vi.mock('@/stores/admin/fulfillment', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/stores/admin/fulfillment')>()
+  return {
+    ...actual,
+    useAdminFulfillmentStore: () => fulfillmentState,
+  }
+})
+
 vi.mock('@/stores/admin/orders', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/stores/admin/orders')>()
   return {
@@ -238,6 +251,8 @@ beforeEach(() => {
   ordersState.isLoading = false
   ordersState.error = null
   ordersState.fetchProductionPdfs.mockReset().mockResolvedValue([])
+  fulfillmentState.shippingJobId = null
+  fulfillmentState.ship.mockReset().mockResolvedValue({})
 })
 
 describe('OrderTimelineView', () => {
@@ -447,5 +462,40 @@ describe('OrderTimelineView', () => {
     expect(document.querySelector('[data-testid="status-change-error"]')?.textContent).toContain(
       'The order cannot move to this status',
     )
+  })
+
+  it('lets an admin mark a prepared unshipped job as shipped from the timeline, even on a cancelled order', async () => {
+    ordersState.timeline = {
+      ...timeline,
+      order: { ...timeline.order, status: 'CANCELLED' },
+      production: {
+        request: { ...timeline.production.request!, cancelledAt: AT },
+        jobs: [
+          { ...timeline.production.jobs[0]!, preparedAt: AT, shippedAt: null },
+          { ...timeline.production.jobs[1]!, preparedAt: null, shippedAt: null },
+        ],
+      },
+    }
+    const wrapper = await mountView()
+
+    const shipButtons = wrapper.findAll('[data-testid="timeline-ship-job"]')
+    expect(shipButtons).toHaveLength(1)
+
+    await shipButtons[0]!.trigger('click')
+    await flushPromises()
+    const tracking = document.querySelector<HTMLInputElement>('#ship-tracking-number')
+    if (tracking === null) throw new Error('The tracking number field is missing')
+    tracking.value = '00340434161094042557'
+    tracking.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="confirm-ship"]')?.click()
+    await flushPromises()
+
+    expect(fulfillmentState.ship).toHaveBeenCalledWith(5, {
+      carrier: null,
+      trackingNumber: '00340434161094042557',
+    })
+    expect(ordersState.fetchTimeline).toHaveBeenCalledTimes(2)
+    expect(document.querySelector('[data-testid="confirm-ship"]')).toBeNull()
   })
 })

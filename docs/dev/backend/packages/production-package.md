@@ -525,18 +525,23 @@ a plain function like `requestProduction`, in the cancellation's transaction: it
 `cancelled_at` (`V49`) on the order's request, a no-op without one. Every
 query that picks work or reports it filters on the request's `cancelled_at`:
 the split, the generation, the SFTP delivery, the SPOD submission, the open job
-list of suppliers and admins, the findings, and the unshipped-orders badge. So
+list of suppliers and admins, the findings, and the unshipped-orders badge. In
+addition, each worker stage re-checks `cancelled_at IS NULL` in its per-row
+start write before starting work on a row, so cancelling an order mid-scan
+skips its remaining rows instead of still submitting or delivering them. So
 the jobs, deliveries, and SPOD orders of a cancelled order stand still
 wherever they were, and no finding is raised about them. The shipped list, the
 single job read, and the ship write still work, because a package that left
-anyway is a fact worth recording.
+anyway is a fact worth recording — via the SPOD webhook or via the admin's
+shipment action on the order timeline.
 
 What a stage already handed out is not taken back: a delivered PDF is in the
 supplier's hotfolder, and a confirmed SPOD order is in production at the
 partner. The admin tells the supplier, or cancels the partner order in the
-Spreadconnect backoffice; the order timeline shows the request as stopped. A
-job a stage is working on when the cancellation commits finishes that run, so
-check the timeline of an order cancelled while it was being submitted.
+Spreadconnect backoffice; the order timeline shows the request as stopped. Only
+a single row already past its start write when the cancellation commits
+finishes that step, so check the timeline of an order cancelled while it was
+being submitted.
 
 ## Artifact generation
 

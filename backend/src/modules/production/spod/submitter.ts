@@ -250,7 +250,7 @@ export function createSubmissionStage({
   return async (signal?: AbortSignal): Promise<void> => {
     for (const job of await orders.openJobs()) {
       if (signal?.aborted === true) return
-      await orders.startAttempt(job.id)
+      if (!(await orders.startAttempt(job.id))) continue
       try {
         await submit(job)
       } catch (error) {

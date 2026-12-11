@@ -144,9 +144,21 @@ export function createSpodOrderRepository({
           .execute(),
       ),
 
-    /** Creates the job's order row on its first attempt and counts the attempt. */
-    startAttempt: (jobId: number) =>
+    /**
+     * Creates the job's order row on its first attempt and counts the attempt, only while the job
+     * is still unprepared and its order has not been cancelled. Answers whether the attempt started.
+     */
+    startAttempt: (jobId: number): Promise<boolean> =>
       write(db, async (trx) => {
+        const active = await trx
+          .selectFrom('production_jobs as j')
+          .innerJoin('production_requests as r', 'r.id', 'j.request_id')
+          .select('j.id')
+          .where('j.id', '=', jobId)
+          .where('j.prepared_at', 'is', null)
+          .where('r.cancelled_at', 'is', null)
+          .executeTakeFirst()
+        if (active === undefined) return false
         await trx
           .insertInto('production_spod_orders')
           .values({ production_job_id: jobId })
@@ -157,6 +169,7 @@ export function createSpodOrderRepository({
           .set({ attempt_count: sql`attempt_count + 1` })
           .where('production_job_id', '=', jobId)
           .execute()
+        return true
       }),
 
     /**

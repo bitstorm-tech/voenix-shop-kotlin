@@ -56,13 +56,22 @@ export function createGenerationStage({
   loadOrder: OrderLoader
   artifacts: ArtifactStore
 }) {
-  /** Touches the job only while its artifact does not exist; answers whether it did. */
+  /** Touches the job only while its artifact does not exist and its request is not cancelled; answers whether it did. */
   const updateOpenJob = async (jobId: number, values: UpdateObject<Tables, 'production_jobs'>) => {
     const result = await db
       .updateTable('production_jobs')
       .set(values)
       .where('id', '=', jobId)
       .where('generated_at', 'is', null)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('production_requests as r')
+            .select(sql`1`.as('one'))
+            .whereRef('r.id', '=', 'production_jobs.request_id')
+            .where('r.cancelled_at', 'is', null),
+        ),
+      )
       .executeTakeFirst()
     return result.numUpdatedRows > 0n
   }
@@ -137,13 +146,18 @@ export function createGenerationStage({
         continue
       }
       // For this channel "the document exists" and "the job may be shipped" are one moment.
-      await updateOpenJob(job.id, {
+      const completed = await updateOpenJob(job.id, {
         content_sha256: rendered.pdf.sha256,
         generated_at: sql<Date>`now()`,
         prepared_at: sql<Date>`now()`,
         last_generation_error_code: null,
       })
-      logger.info({ jobId: job.id, attempt: job.attemptCount + 1 }, 'Production artifact generated')
+      if (completed) {
+        logger.info(
+          { jobId: job.id, attempt: job.attemptCount + 1 },
+          'Production artifact generated',
+        )
+      }
     }
   }
 }

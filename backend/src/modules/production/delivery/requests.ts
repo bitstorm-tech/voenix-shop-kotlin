@@ -56,6 +56,7 @@ export function createRequestRepository(db: Kysely<Tables>) {
       .set(values)
       .where('id', '=', requestId)
       .where('processed_at', 'is', null)
+      .where('cancelled_at', 'is', null)
       .executeTakeFirst()
     return result.numUpdatedRows > 0n
   }

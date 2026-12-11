@@ -1,10 +1,16 @@
 <script setup lang="ts">
+import { Truck } from 'lucide-vue-next'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { formatAdminStamp } from '@/lib/adminStamp'
-import type { OrderTimeline } from '@/stores/admin/orders'
+import type { OrderTimeline, OrderTimelineJob } from '@/stores/admin/orders'
 
 defineProps<{ production: OrderTimeline['production'] }>()
+
+const emit = defineEmits<{
+  ship: [job: OrderTimelineJob]
+}>()
 
 /** A stamp, or the dash of a stage that has not happened. */
 const stamp = (value: string | null) => formatAdminStamp(value) ?? '—'
@@ -40,10 +46,22 @@ const stamp = (value: string | null) => formatAdminStamp(value) ?? '—'
         class="space-y-2 p-4 text-sm"
         data-testid="timeline-job"
       >
-        <div class="flex flex-wrap items-center gap-2">
-          <p class="font-medium">Job #{{ job.jobId }}</p>
-          <Badge variant="muted">{{ job.fulfillmentChannel }}</Badge>
-          <span class="text-muted-foreground">Supplier #{{ job.supplierId }}</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <p class="font-medium">Job #{{ job.jobId }}</p>
+            <Badge variant="muted">{{ job.fulfillmentChannel }}</Badge>
+            <span class="text-muted-foreground">Supplier #{{ job.supplierId }}</span>
+          </div>
+          <Button
+            v-if="job.preparedAt !== null && job.shippedAt === null"
+            variant="outline"
+            size="sm"
+            data-testid="timeline-ship-job"
+            @click="emit('ship', job)"
+          >
+            <Truck class="size-4" />
+            Mark as shipped
+          </Button>
         </div>
         <p class="text-muted-foreground">
           Generated {{ stamp(job.generatedAt) }} (attempts {{ job.generationAttemptCount }}, error

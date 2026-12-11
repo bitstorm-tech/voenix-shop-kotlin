@@ -418,6 +418,43 @@ describe('admin orders store', () => {
       expect(store.isChangingStatus).toBe(false)
     })
 
+    it('keeps a status change answer when the same order reloads meanwhile, such as from a payment recheck', async () => {
+      let answerStatus: (response: Response) => void = () => {}
+      let timelineCalls = 0
+      const fetchMock = vi.fn((input: string) => {
+        if (input === '/api/antiforgery/token') {
+          return Promise.resolve(jsonResponse({ requestToken: 'token' }))
+        }
+        if (input.endsWith('/status')) {
+          return new Promise<Response>((resolve) => {
+            answerStatus = resolve
+          })
+        }
+        if (input.endsWith('/payment/recheck')) {
+          return Promise.resolve(jsonResponse({ status: 'PENDING', paymentStatus: 'OPEN' }))
+        }
+        timelineCalls += 1
+        return Promise.resolve(
+          jsonResponse({ order: { orderId: 42, status: timelineCalls >= 3 ? 'PAID' : 'PENDING' } }),
+        )
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const store = useAdminOrdersStore()
+
+      await store.fetchTimeline(42)
+      const change = store.changeStatus(42, 'PAID', 'Per Überweisung bezahlt')
+      await vi.waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith('/api/admin/orders/42/status', expect.anything()),
+      )
+      await store.recheckPayment(42)
+      answerStatus(jsonResponse({ status: 'PAID', paymentCancelled: false }))
+      expect(await change).toBe(true)
+
+      expect(store.statusChange).toEqual({ status: 'PAID', paymentCancelled: false })
+      expect(store.timeline?.order.status).toBe('PAID')
+      expect(store.isChangingStatus).toBe(false)
+    })
+
     it('keeps a refused status change as its error', async () => {
       vi.stubGlobal(
         'fetch',

@@ -21,9 +21,11 @@ import {
   startSftpServer,
   writeImage,
 } from '../test-fixtures'
+import { createOrderLoader } from '../orders'
 import { sha256Hex } from '../pdf/renderer'
 import { createDeliveryStage } from './deliverer'
-import { cancelProduction, requestProduction } from './requests'
+import { createGenerationStage } from './generation'
+import { cancelProduction, createRequestRepository, requestProduction } from './requests'
 import { deliverOverSftp, type SftpDestination } from './sftp'
 
 const database = testDatabase()
@@ -325,6 +327,112 @@ describe('the production worker', () => {
     await kit.worker.runOnce()
     expect((await jobs())[0]).toMatchObject({ attempts: 1, sha256: null })
     expect(await deliveries()).toMatchObject([{ attempts: 0 }])
+  })
+
+  test('a mid-scan cancellation skips remaining rows in split, generation, and delivery', async () => {
+    const cancel = (orderId: number) => write(database.db, (trx) => cancelProduction(trx, orderId))
+    await seedSftpDestination(database.db, {
+      supplierId: supplierA,
+      port: server.port,
+      fingerprint: server.fingerprint,
+    })
+
+    // Split stage: cancelling a request before its turn skips it.
+    const requests = createRequestRepository(database.db)
+    const splitFirst = await requestOrder([line({ imagePath: image })])
+    const splitSecond = await requestOrder([line({ imagePath: image })])
+    const open = await requests.openRequests()
+    expect(open.map((r) => r.orderId)).toEqual([splitFirst, splitSecond])
+    await cancel(splitSecond)
+    expect(await requests.startAttempt(open[1]?.id ?? 0)).toBe(false)
+    expect(await requests.startAttempt(open[0]?.id ?? 0)).toBe(true)
+
+    // Generation stage: cancelling order 2 while order 1 is being generated skips order 2.
+    await resetProduction(database.db)
+    supplierA = await seedSupplier(database.db, 'Tassenwerk')
+    kit.catalog.set({ articleId: 1, variantId: 1 }, { supplierId: supplierA })
+    await seedSftpDestination(database.db, {
+      supplierId: supplierA,
+      port: server.port,
+      fingerprint: server.fingerprint,
+    })
+    const genFirst = await requestOrder([line({ imagePath: image })])
+    const genSecond = await requestOrder([line({ imagePath: image })])
+    const baseLoader = createOrderLoader(kit.orders.reads, kit.catalog)
+    // Split both orders first via a single request-only pass.
+    const splitRepo = createRequestRepository(database.db)
+    for (const req of await splitRepo.openRequests()) {
+      const loaded = await baseLoader(req.orderId)
+      if (loaded.kind === 'failed') throw new Error(loaded.code)
+      await splitRepo.completeSplit(req.id, req.orderId, new Map([[supplierA, loaded.order.items]]))
+    }
+    let cancelledInGen = false
+    const generate = createGenerationStage({
+      db: database.db,
+      artifacts: kit.artifacts,
+      loadOrder: async (orderId) => {
+        if (!cancelledInGen && orderId === genFirst) {
+          cancelledInGen = true
+          await cancel(genSecond)
+        }
+        return baseLoader(orderId)
+      },
+    })
+    await generate()
+    const genJobs = await jobs()
+    expect(genJobs[0]?.sha256).not.toBeNull()
+    expect(genJobs[1]).toMatchObject({ sha256: null, attempts: 0 })
+
+    // Delivery stage: cancelling order 2 while order 1 is being delivered skips order 2.
+    await resetProduction(database.db)
+    server.files.clear()
+    supplierA = await seedSupplier(database.db, 'Tassenwerk')
+    kit.catalog.set({ articleId: 1, variantId: 1 }, { supplierId: supplierA })
+    await seedSftpDestination(database.db, {
+      supplierId: supplierA,
+      port: server.port,
+      fingerprint: server.fingerprint,
+    })
+    const delFirst = await requestOrder([line({ imagePath: image })])
+    const delSecond = await requestOrder([line({ imagePath: image })])
+    const delSplitRepo = createRequestRepository(database.db)
+    for (const req of await delSplitRepo.openRequests()) {
+      const loaded = await baseLoader(req.orderId)
+      if (loaded.kind === 'failed') throw new Error(loaded.code)
+      await delSplitRepo.completeSplit(
+        req.id,
+        req.orderId,
+        new Map([[supplierA, loaded.order.items]]),
+      )
+    }
+    const delGenerate = createGenerationStage({
+      db: database.db,
+      artifacts: kit.artifacts,
+      loadOrder: baseLoader,
+    })
+    await delGenerate()
+    let cancelledInDelivery = false
+    const deliver = createDeliveryStage({
+      db: database.db,
+      outbox: { enqueue: () => Promise.resolve(0) },
+      orders: kit.orders.reads,
+      secrets: testSecrets,
+      artifacts: {
+        ...kit.artifacts,
+        load: async (jobId, fileName, sha256) => {
+          if (!cancelledInDelivery) {
+            cancelledInDelivery = true
+            await cancel(delSecond)
+          }
+          return kit.artifacts.load(jobId, fileName, sha256)
+        },
+      },
+    })
+    await deliver()
+    const delRows = await deliveries()
+    expect(delRows[0]?.deliveredAt).not.toBeNull()
+    expect(delRows[1]).toMatchObject({ deliveredAt: null, attempts: 0 })
+    expect([...server.files.keys()]).toEqual([`/incoming/ORD-${String(delFirst)}.pdf`])
   })
 
   test('a failed and a disabled destination stay open with their codes and recover', async () => {

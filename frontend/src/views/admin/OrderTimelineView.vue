@@ -7,6 +7,7 @@ import OrderStatusChangeDialog from '@/components/admin/orders/OrderStatusChange
 import OrderTimelineOrder from '@/components/admin/orders/OrderTimelineOrder.vue'
 import OrderTimelineProduction from '@/components/admin/orders/OrderTimelineProduction.vue'
 import AdminPageHeader from '@/components/admin/shared/AdminPageHeader.vue'
+import ShipJobDialog from '@/components/shared/ShipJobDialog.vue'
 import { Alert } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
@@ -19,18 +20,28 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { formatAdminStamp } from '@/lib/adminStamp'
+import { ApiError, type ApiFieldErrors } from '@/lib/api'
 import { formatPrice } from '@/lib/formatPrice'
-import { orderNumber } from '@/lib/fulfillment'
+import {
+  JobAlreadyShippedError,
+  JobNotFoundError,
+  JobNotReadyError,
+  orderNumber,
+  type ShipJobPayload,
+} from '@/lib/fulfillment'
+import { useAdminFulfillmentStore } from '@/stores/admin/fulfillment'
 import {
   OrderNotFoundError,
   type ManualOrderStatus,
   type OrderEvent,
+  type OrderTimelineJob,
   useAdminOrdersStore,
 } from '@/stores/admin/orders'
 
 const props = defineProps<{ orderId: number }>()
 
 const ordersStore = useAdminOrdersStore()
+const fulfillmentStore = useAdminFulfillmentStore()
 
 const timeline = computed(() => ordersStore.timeline)
 
@@ -88,6 +99,70 @@ async function changeStatus(note: string) {
   }
 }
 
+/** The prepared job the open ship dialog reports on; `null` while it is closed. */
+const shipTarget = shallowRef<{ jobId: number; orderId: number; supplierId: number } | null>(null)
+const isShipDialogOpen = computed({
+  get: () => shipTarget.value !== null,
+  set: (isOpen) => {
+    if (!isOpen) shipTarget.value = null
+  },
+})
+const shipFieldErrors = shallowRef<ApiFieldErrors>({})
+const shipGeneralError = shallowRef<string | null>(null)
+const shipNotice = shallowRef<string | null>(null)
+
+function openShipDialog(job: OrderTimelineJob) {
+  shipFieldErrors.value = {}
+  shipGeneralError.value = null
+  shipNotice.value = null
+  shipTarget.value = { jobId: job.jobId, orderId: props.orderId, supplierId: job.supplierId }
+}
+
+async function shipJob(payload: ShipJobPayload) {
+  const target = shipTarget.value
+  if (target === null) return
+  const orderId = target.orderId
+  shipFieldErrors.value = {}
+  shipGeneralError.value = null
+
+  try {
+    await fulfillmentStore.ship(target.jobId, payload)
+    if (props.orderId !== orderId) return
+    shipTarget.value = null
+    await ordersStore.fetchTimeline(orderId)
+  } catch (error) {
+    if (props.orderId !== orderId) return
+    if (error instanceof JobAlreadyShippedError) {
+      shipTarget.value = null
+      shipNotice.value = 'This job has already been shipped. The timeline has been reloaded.'
+      await ordersStore.fetchTimeline(orderId)
+      return
+    }
+    if (error instanceof JobNotReadyError) {
+      shipTarget.value = null
+      shipNotice.value = 'This job is not ready to be shipped yet. The timeline has been reloaded.'
+      await ordersStore.fetchTimeline(orderId)
+      return
+    }
+    if (error instanceof JobNotFoundError) {
+      shipTarget.value = null
+      shipNotice.value = 'This job no longer exists. The timeline has been reloaded.'
+      await ordersStore.fetchTimeline(orderId)
+      return
+    }
+    if (error instanceof ApiError && error.status === 400) {
+      shipFieldErrors.value = error.fieldErrors
+      shipGeneralError.value =
+        Object.keys(error.fieldErrors).length > 0 ? null : error.message || 'Invalid shipping data.'
+      return
+    }
+    shipGeneralError.value =
+      error instanceof Error && error.message !== ''
+        ? error.message
+        : 'The shipment could not be reported.'
+  }
+}
+
 function reload() {
   void ordersStore.fetchTimeline(props.orderId)
   void ordersStore.fetchProductionPdfs(props.orderId)
@@ -95,12 +170,16 @@ function reload() {
 
 /** Opens the order: the router reuses this view between orders, so a changed id opens again. */
 function open() {
-  // Recheck and status-change state belongs to the order it was asked for, not the next one opened.
+  // Recheck, status-change, and shipment state belongs to the order it was asked for, not the next one opened.
   ordersStore.recheck = null
   ordersStore.recheckError = null
   ordersStore.statusChange = null
   ordersStore.statusChangeError = null
   statusTarget.value = null
+  shipTarget.value = null
+  shipFieldErrors.value = {}
+  shipGeneralError.value = null
+  shipNotice.value = null
   reload()
 }
 
@@ -170,6 +249,9 @@ watch(() => props.orderId, open)
       The order is now {{ ordersStore.statusChange.status }}, but its open Mollie payment could not
       be cancelled. Check the payment in Mollie so the customer does not pay it.
     </Alert>
+    <Alert v-if="shipNotice" variant="info" data-testid="ship-notice">
+      {{ shipNotice }}
+    </Alert>
 
     <OrderStatusChangeDialog
       v-if="statusTarget !== null"
@@ -181,6 +263,16 @@ watch(() => props.orderId, open)
         (ordersStore.statusChangeError.message || 'The status could not be changed.')
       "
       @confirm="changeStatus"
+    />
+
+    <ShipJobDialog
+      v-model:open="isShipDialogOpen"
+      :job="shipTarget"
+      :supplier-name="shipTarget ? `Supplier #${shipTarget.supplierId}` : null"
+      :submitting="fulfillmentStore.shippingJobId === shipTarget?.jobId"
+      :field-errors="shipFieldErrors"
+      :general-error="shipGeneralError"
+      @confirm="shipJob"
     />
 
     <Alert v-if="timelineError" variant="destructive">{{ timelineError }}</Alert>
@@ -233,7 +325,7 @@ watch(() => props.orderId, open)
       </Card>
 
       <h2 class="pt-2 text-lg font-semibold">Production</h2>
-      <OrderTimelineProduction :production="timeline.production" />
+      <OrderTimelineProduction :production="timeline.production" @ship="openShipDialog" />
 
       <h2 class="pt-2 text-lg font-semibold">Mails</h2>
       <Card v-if="timeline.emails.length === 0" class="p-4 text-sm text-muted-foreground">
