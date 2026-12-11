@@ -736,7 +736,7 @@ describe('POST /api/admin/orders/{orderId}/status', () => {
     const response = await change(orderId, { status: 'CANCELLED', note: `  ${NOTE} ` })
     expect(response.status).toBe(200)
     expect(response.headers.get('Cache-Control')).toBe('no-store')
-    expect(await jsonOf(response)).toEqual({ status: 'CANCELLED' })
+    expect(await jsonOf(response)).toEqual({ status: 'CANCELLED', paymentCancelled: null })
 
     const event = await database.db
       .selectFrom('order_events')

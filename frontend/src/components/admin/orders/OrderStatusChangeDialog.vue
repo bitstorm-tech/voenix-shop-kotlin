@@ -35,13 +35,13 @@ const copy = computed(() =>
     ? {
         title: 'Mark order as paid?',
         description:
-          'The order becomes PAID: its coupon is redeemed, production is requested, and the customer gets the order confirmation. An open Mollie payment is cancelled.',
+          'The order becomes PAID: its coupon is redeemed, production is requested, and the customer gets the order confirmation. If a Mollie payment is still open, the shop tries to cancel it.',
         confirm: 'Mark as paid',
       }
     : {
         title: 'Cancel order?',
         description:
-          'The order becomes CANCELLED: its coupon reservation is released, an open Mollie payment is cancelled, and production stops. Work already handed to a supplier is not taken back, and a paid amount has to be refunded in Mollie.',
+          'The order becomes CANCELLED: its coupon reservation is released, production stops, and the shop tries to cancel any open Mollie payment. Work already handed to a supplier is not taken back, and a paid amount has to be refunded in Mollie.',
         confirm: 'Cancel order',
       },
 )

@@ -116,6 +116,43 @@ describe('orders.findings', () => {
     ])
   })
 
+  test('reports a paid payment on an admin-cancelled order until it is fully refunded', async () => {
+    const orderId = await seedOrder('PAID')
+    const paymentId = await seedPayment(orderId, 'PAID', minutesAgo(30), minutesAgo(10))
+    const { orders } = await orderModuleFor(database.db)
+
+    expect(
+      await orders.changeStatus(orderId, 'CANCELLED', { actorId: 1, note: 'Customer withdrew' }),
+    ).toEqual({ kind: 'ok', value: { status: 'CANCELLED', paymentCancelled: null } })
+
+    expect(await orders.findings(NOW)).toEqual([
+      {
+        kind: 'PAYMENT_PAID_ORDER_UNPAID',
+        subject: { type: 'PAYMENT', id: paymentId },
+        orderId,
+        since: minutesAgo(10),
+        attemptCount: null,
+        lastErrorCode: null,
+      },
+    ])
+
+    // A partial refund keeps the finding open until the full amount is refunded.
+    await database.db
+      .updateTable('payments')
+      .set({ refunded_amount_cents: 2000 })
+      .where('id', '=', paymentId)
+      .execute()
+    expect(await orders.findings(NOW)).toHaveLength(1)
+
+    // Once refunded in full, the finding closes on its own.
+    await database.db
+      .updateTable('payments')
+      .set({ refunded_amount_cents: 4470 })
+      .where('id', '=', paymentId)
+      .execute()
+    expect(await orders.findings(NOW)).toEqual([])
+  })
+
   test('reports a chargeback immediately as PAYMENT_CHARGEBACK, while refunds alone are not findings', async () => {
     const refundedOrder = await seedOrder('PAID')
     const refundedPayment = await seedPayment(refundedOrder, 'PAID', minutesAgo(30), minutesAgo(5))

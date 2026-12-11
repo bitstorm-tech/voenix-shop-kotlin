@@ -164,19 +164,35 @@ export function createPaymentService({
     cause: PaymentCause,
     actorId: number | null,
   ): Promise<boolean> => {
-    const { paid, deltas } = await write(db, async (trx) => {
+    const { paid, moved, deltas } = await write(db, async (trx) => {
       const paid = await transitions.markPaid(trx, stored.orderId, { actorType: 'SYSTEM', cause })
-      await movePayment(trx, stored, 'PAID', cause, actorId)
+      const moved = await movePayment(trx, stored, 'PAID', cause, actorId)
       const deltas = await recordAdjustments(trx, stored, reported, cause, actorId)
-      return { paid, deltas }
+      return { paid, moved, deltas }
     })
     logAdjustments(stored, deltas)
-    if (paid === 'paid' || paid === 'alreadyPaid') return true
+    if (paid === 'paid') return true
+    if (paid === 'alreadyPaid') {
+      if (moved) {
+        logger.warn(
+          { paymentId: stored.paymentId, orderId: stored.orderId, amountCents: stored.amountCents },
+          'A payment was paid for an order that was already PAID: check whether the customer paid twice',
+        )
+      }
+      return true
+    }
+    if (paid === 'cancelled') {
+      if (moved) {
+        logger.error(
+          { paymentId: stored.paymentId, orderId: stored.orderId, amountCents: stored.amountCents },
+          'A payment was paid for a CANCELLED order: the amount has to be refunded by hand',
+        )
+      }
+      return false
+    }
     logger.error(
       { paymentId: stored.paymentId, orderId: stored.orderId, amountCents: stored.amountCents },
-      paid === 'cancelled'
-        ? 'A payment was paid for a CANCELLED order: the amount has to be refunded by hand'
-        : 'A payment was paid for an order that does not exist',
+      'A payment was paid for an order that does not exist',
     )
     return false
   }
@@ -290,13 +306,15 @@ export function createPaymentService({
   }
 
   /** Closes a provider payment nobody will be sent to; a refusal is worth a line. */
-  const cancelUnused = async (molliePaymentId: string, orderId: number) => {
-    if (!(await mollie.cancel(molliePaymentId))) {
+  const cancelUnused = async (molliePaymentId: string, orderId: number): Promise<boolean> => {
+    const cancelled = await mollie.cancel(molliePaymentId)
+    if (!cancelled) {
       logger.warn(
         { molliePaymentId, orderId },
         'An unused payment could not be cancelled at Mollie: it may stay open',
       )
     }
+    return cancelled
   }
 
   return {
@@ -446,7 +464,9 @@ export function createPaymentService({
      * transition (redemption, production request, confirmation mail) from `PENDING` only,
      * `CANCELLED` the cancellation from any other status (a paid order's production stops). A
      * payment still under way is cancelled at Mollie after the commit, so the customer pays
-     * neither twice nor for a cancelled order; its webhook then ends it like any other. An unknown
+     * neither twice nor for a cancelled order; its webhook then ends it like any other. Answers
+     * `paymentCancelled` as `true` when that open payment was cancelled, `false` when Mollie
+     * refused or could not be reached, and `null` when no payment was under way. An unknown
      * order is `notFound`, a status the order cannot move to from where it is a `conflict`.
      */
     changeStatus: async (
@@ -466,10 +486,11 @@ export function createPaymentService({
       })
       if (outcome.result === 'notFound') return notFound
       if (!outcome.moved) return conflict
+      let paymentCancelled: boolean | null = null
       if (outcome.live !== undefined && isUnderWay(outcome.live.status)) {
-        await cancelUnused(outcome.live.molliePaymentId, orderId)
+        paymentCancelled = await cancelUnused(outcome.live.molliePaymentId, orderId)
       }
-      return ok({ status })
+      return ok({ status, paymentCancelled })
     },
 
     /**

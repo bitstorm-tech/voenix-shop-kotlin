@@ -79,7 +79,11 @@ function openStatusChange(status: ManualOrderStatus) {
 
 async function changeStatus(note: string) {
   if (statusTarget.value === null) return
-  if (await ordersStore.changeStatus(props.orderId, statusTarget.value, note)) {
+  const orderId = props.orderId
+  if (
+    (await ordersStore.changeStatus(orderId, statusTarget.value, note)) &&
+    props.orderId === orderId
+  ) {
     statusTarget.value = null
   }
 }
@@ -91,9 +95,12 @@ function reload() {
 
 /** Opens the order: the router reuses this view between orders, so a changed id opens again. */
 function open() {
-  // A recheck answer belongs to the order it was asked for, not to the next one opened.
+  // Recheck and status-change state belongs to the order it was asked for, not the next one opened.
   ordersStore.recheck = null
   ordersStore.recheckError = null
+  ordersStore.statusChange = null
+  ordersStore.statusChangeError = null
+  statusTarget.value = null
   reload()
 }
 
@@ -154,6 +161,14 @@ watch(() => props.orderId, open)
     </Alert>
     <Alert v-if="ordersStore.recheckError" variant="destructive" data-testid="recheck-error">
       {{ ordersStore.recheckError.message || 'The payment could not be rechecked.' }}
+    </Alert>
+    <Alert
+      v-if="ordersStore.statusChange?.paymentCancelled === false"
+      variant="warning"
+      data-testid="status-change-payment-warning"
+    >
+      The order is now {{ ordersStore.statusChange.status }}, but its open Mollie payment could not
+      be cancelled. Check the payment in Mollie so the customer does not pay it.
     </Alert>
 
     <OrderStatusChangeDialog

@@ -66,6 +66,16 @@ export interface OrderEvent {
 /** The statuses an admin can move an order to by hand: `PAID` from `PENDING`, `CANCELLED` from any other. */
 export type ManualOrderStatus = Extract<OrderStatus, 'PAID' | 'CANCELLED'>
 
+/**
+ * The answer of a manual status change: the new status and whether an open Mollie payment was
+ * cancelled (`null` when no payment was under way, `false` when Mollie refused or could not be
+ * reached).
+ */
+export interface ManualStatusChange {
+  status: ManualOrderStatus
+  paymentCancelled: boolean | null
+}
+
 export interface OrderTimelineDelivery {
   deliveryId: number
   destinationId: number
@@ -285,6 +295,8 @@ export const useAdminOrdersStore = defineStore('admin-orders', () => {
   /** The failure of the last recheck, such as the `409` of an order without a payment. */
   const recheckError = shallowRef<Error | null>(null)
 
+  /** The answer of the last manual status change, or `null` before one. */
+  const statusChange = shallowRef<ManualStatusChange | null>(null)
   const isChangingStatus = shallowRef(false)
   /** The failure of the last manual status change, such as the `409` of a status already left. */
   const statusChangeError = shallowRef<Error | null>(null)
@@ -423,30 +435,41 @@ export const useAdminOrdersStore = defineStore('admin-orders', () => {
     }
   }
 
+  let latestStatusChangeId = 0
+
   /**
    * Moves the order by hand with the mandatory reason and reloads the timeline, which then shows
-   * the new status and its event. `true` when the backend accepted the change.
+   * the new status and its event. `true` when the backend accepted the change and the order is
+   * still the one currently opened. A timeline load started meanwhile, such as opening another
+   * order, makes the answer stale: it is then neither kept nor reloaded.
    */
   async function changeStatus(
     orderId: number,
     status: ManualOrderStatus,
     note: string,
   ): Promise<boolean> {
+    const fetchId = latestTimelineFetchId
+    const changeId = ++latestStatusChangeId
     isChangingStatus.value = true
     statusChangeError.value = null
+    statusChange.value = null
 
     try {
-      await fetchJson(`/api/admin/orders/${orderId}/status`, {
+      const answer = await fetchJson<ManualStatusChange>(`/api/admin/orders/${orderId}/status`, {
         method: 'POST',
         body: { status, note },
       })
+      if (fetchId !== latestTimelineFetchId) return false
+      statusChange.value = answer
       await fetchTimeline(orderId)
       return true
     } catch (err) {
-      statusChangeError.value = err instanceof Error ? err : new Error('Unknown error')
+      if (fetchId === latestTimelineFetchId) {
+        statusChangeError.value = err instanceof Error ? err : new Error('Unknown error')
+      }
       return false
     } finally {
-      isChangingStatus.value = false
+      if (changeId === latestStatusChangeId) isChangingStatus.value = false
     }
   }
 
@@ -463,6 +486,7 @@ export const useAdminOrdersStore = defineStore('admin-orders', () => {
     isRechecking,
     recheckError,
     recheckPayment,
+    statusChange,
     isChangingStatus,
     statusChangeError,
     changeStatus,

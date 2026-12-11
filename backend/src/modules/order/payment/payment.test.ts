@@ -774,7 +774,7 @@ describe('orders.changeStatus', () => {
 
     expect(await module.orders.changeStatus(order.orderId, 'PAID', ADMIN)).toEqual({
       kind: 'ok',
-      value: { status: 'PAID' },
+      value: { status: 'PAID', paymentCancelled: true },
     })
 
     expect(await orderStatus()).toBe('PAID')
@@ -794,7 +794,7 @@ describe('orders.changeStatus', () => {
 
     expect(await module.orders.changeStatus(order.orderId, 'CANCELLED', ADMIN)).toEqual({
       kind: 'ok',
-      value: { status: 'CANCELLED' },
+      value: { status: 'CANCELLED', paymentCancelled: true },
     })
 
     expect(await orderStatus()).toBe('CANCELLED')
@@ -815,7 +815,10 @@ describe('orders.changeStatus', () => {
     report('tr_1_1', { status: 'PAID' })
     await module.orders.recheckPayment(order.orderId, ADMIN.actorId)
 
-    expect((await module.orders.changeStatus(order.orderId, 'CANCELLED', ADMIN)).kind).toBe('ok')
+    expect(await module.orders.changeStatus(order.orderId, 'CANCELLED', ADMIN)).toEqual({
+      kind: 'ok',
+      value: { status: 'CANCELLED', paymentCancelled: null },
+    })
 
     expect(await orderStatus()).toBe('CANCELLED')
     const request = await database.db
@@ -824,6 +827,18 @@ describe('orders.changeStatus', () => {
       .executeTakeFirstOrThrow()
     expect(request.cancelled_at).not.toBeNull()
     expect(calls.cancel).toEqual([])
+  })
+
+  test('reports paymentCancelled: false when Mollie refuses to cancel an open payment', async () => {
+    const { module, order, mollie } = await placed()
+    await module.orders.startPayment(order)
+    mollie.cancel = () => Promise.resolve(false)
+
+    expect(await module.orders.changeStatus(order.orderId, 'PAID', ADMIN)).toEqual({
+      kind: 'ok',
+      value: { status: 'PAID', paymentCancelled: false },
+    })
+    expect(await orderStatus()).toBe('PAID')
   })
 
   test('an unknown order is notFound', async () => {

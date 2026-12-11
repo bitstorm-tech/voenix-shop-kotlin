@@ -363,12 +363,12 @@ describe('admin orders store', () => {
       expect(store.recheckError?.message).toBe('The order has no payment')
     })
 
-    it('changes the status with the reason and reloads the timeline', async () => {
+    it('changes the status with the reason, keeps the answer, and reloads the timeline', async () => {
       const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
         void init
         if (input === '/api/antiforgery/token') return jsonResponse({ requestToken: 'token' })
         return input.endsWith('/status')
-          ? jsonResponse({ status: 'CANCELLED' })
+          ? jsonResponse({ status: 'CANCELLED', paymentCancelled: false })
           : jsonResponse({ order: { orderId: 42 } })
       })
       vi.stubGlobal('fetch', fetchMock)
@@ -383,7 +383,38 @@ describe('admin orders store', () => {
         note: 'Kunde hat storniert',
       })
       expect(fetchMock).toHaveBeenLastCalledWith('/api/admin/orders/42/timeline')
+      expect(store.statusChange).toEqual({ status: 'CANCELLED', paymentCancelled: false })
       expect(store.statusChangeError).toBeNull()
+      expect(store.isChangingStatus).toBe(false)
+    })
+
+    it('drops a status change answer that arrives after another order was opened', async () => {
+      let answerStatus: (response: Response) => void = () => {}
+      const fetchMock = vi.fn((input: string) => {
+        if (input === '/api/antiforgery/token') {
+          return Promise.resolve(jsonResponse({ requestToken: 'token' }))
+        }
+        if (input.endsWith('/status')) {
+          return new Promise<Response>((resolve) => {
+            answerStatus = resolve
+          })
+        }
+        return Promise.resolve(jsonResponse({ order: { orderId: 42 } }))
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const store = useAdminOrdersStore()
+
+      const change = store.changeStatus(41, 'CANCELLED', 'Kunde hat storniert')
+      await vi.waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith('/api/admin/orders/41/status', expect.anything()),
+      )
+      await store.fetchTimeline(42)
+      answerStatus(jsonResponse({ status: 'CANCELLED', paymentCancelled: false }))
+      expect(await change).toBe(false)
+
+      expect(store.statusChange).toBeNull()
+      expect(store.timeline?.order.orderId).toBe(42)
+      expect(fetchMock).not.toHaveBeenCalledWith('/api/admin/orders/41/timeline')
       expect(store.isChangingStatus).toBe(false)
     })
 

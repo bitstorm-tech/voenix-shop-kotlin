@@ -19,6 +19,7 @@ const ordersState = reactive({
   isRechecking: false,
   recheckError: null as Error | null,
   recheckPayment: vi.fn(),
+  statusChange: null as { status: string; paymentCancelled: boolean | null } | null,
   isChangingStatus: false,
   statusChangeError: null as Error | null,
   changeStatus: vi.fn(),
@@ -229,6 +230,7 @@ beforeEach(() => {
   ordersState.recheckPayment.mockReset().mockImplementation(async () => {
     ordersState.recheck = { status: 'PAID', paymentStatus: 'PAID' }
   })
+  ordersState.statusChange = null
   ordersState.statusChangeError = null
   ordersState.changeStatus.mockReset().mockResolvedValue(true)
   ordersState.documents = [{ supplierId: 1, fileName: 'ORD-42.pdf' }]
@@ -325,6 +327,11 @@ describe('OrderTimelineView', () => {
   it('opens the next order when the router reuses the view for another order id', async () => {
     const wrapper = await mountView()
     ordersState.recheck = { status: 'PAID', paymentStatus: 'PAID' }
+    ordersState.statusChange = { status: 'PAID', paymentCancelled: false }
+
+    await wrapper.find('[data-testid="cancel-order"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-testid="status-change-confirm"]')).not.toBeNull()
 
     await wrapper.setProps({ orderId: 43 })
     await flushPromises()
@@ -332,7 +339,33 @@ describe('OrderTimelineView', () => {
     expect(ordersState.fetchTimeline).toHaveBeenLastCalledWith(43)
     expect(ordersState.fetchProductionPdfs).toHaveBeenLastCalledWith(43)
     expect(ordersState.recheck).toBeNull()
+    expect(ordersState.statusChange).toBeNull()
+    expect(document.querySelector('[data-testid="status-change-confirm"]')).toBeNull()
     expect(wrapper.find('h1').text()).toBe('ORD-43')
+  })
+
+  it('warns when the status changed but the open Mollie payment could not be cancelled', async () => {
+    ordersState.timeline = { ...timeline, order: { ...timeline.order, status: 'PENDING' } }
+    ordersState.changeStatus.mockImplementation(async () => {
+      ordersState.statusChange = { status: 'PAID', paymentCancelled: false }
+      return true
+    })
+    const wrapper = await mountView()
+    expect(wrapper.find('[data-testid="status-change-payment-warning"]').exists()).toBe(false)
+
+    await wrapper.find('[data-testid="mark-paid"]').trigger('click')
+    await flushPromises()
+    const note = document.querySelector<HTMLTextAreaElement>('[data-testid="status-change-note"]')
+    if (note === null) throw new Error('The reason field is missing')
+    note.value = 'Per Überweisung bezahlt'
+    note.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="status-change-confirm"]')?.click()
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="status-change-payment-warning"]').text()).toContain(
+      'open Mollie payment could not be cancelled',
+    )
   })
 
   it('shows why a recheck was refused', async () => {

@@ -144,7 +144,7 @@ and [`email/outbox.ts`](../../../../backend/src/modules/email/outbox.ts)
 | `GET /api/admin/orders?email=…` | admin | `200`, the 50 newest orders, optionally of exactly one address, see [The order list](#the-order-list-and-the-order-timeline) |
 | `GET /api/admin/orders/{orderId}/timeline` | admin | `200`, the [timeline document](#the-order-timeline); `404 {"message":"Order not found"}` for an unknown and a non-numeric id |
 | `POST /api/admin/orders/{orderId}/payment/recheck` | admin | `200 {"status":…,"paymentStatus":…}`, the stored pair after Mollie was asked; `404 {"message":"Order not found"}`; `409 {"message":"The order has no payment"}`, see [The admin actions](#the-admin-actions) |
-| `POST /api/admin/orders/{orderId}/status` | admin | `200 {"status":…}` after the change and all its steps; `400 Validation failed`; `404 {"message":"Order not found"}`; `409 {"message":"The order cannot move to this status"}`, see [The admin actions](#the-admin-actions) |
+| `POST /api/admin/orders/{orderId}/status` | admin | `200 {"status":…,"paymentCancelled":…}` after the change and all its steps; `400 Validation failed`; `404 {"message":"Order not found"}`; `409 {"message":"The order cannot move to this status"}`, see [The admin actions](#the-admin-actions) |
 | `POST /api/admin/production/jobs/{jobId}/spod/release` | admin | `200` with the job's admin view; `400 Validation failed`; `404 {"message":"Production job not found"}`; `409` for a job not in `OUTCOME_UNKNOWN` or a partner order id another job holds, see [The admin actions](#the-admin-actions) |
 
 All six answer `Cache-Control: no-store`; without a session the platform
@@ -253,7 +253,7 @@ one in another, which a reload settles.
 | Method and path | Who | Answer |
 | --- | --- | --- |
 | `POST /api/admin/orders/{orderId}/payment/recheck` | admin | `200 {"status":"PAID","paymentStatus":"PAID"}`, the order's two stored statuses read after Mollie answered; `404 {"message":"Order not found"}` for an unknown and a non-numeric id; `409 {"message":"The order has no payment"}` |
-| `POST /api/admin/orders/{orderId}/status` | admin | `200 {"status":"CANCELLED"}`; `400 Validation failed` for a body the schema refuses; `404 {"message":"Order not found"}` for an unknown and a non-numeric id; `409 {"message":"The order cannot move to this status"}` |
+| `POST /api/admin/orders/{orderId}/status` | admin | `200 {"status":"CANCELLED","paymentCancelled":null}` (`paymentCancelled` is `true`/`false` when an open Mollie payment was attempted to be cancelled, `null` otherwise); `400 Validation failed` for a body the schema refuses; `404 {"message":"Order not found"}` for an unknown and a non-numeric id; `409 {"message":"The order cannot move to this status"}` |
 | `POST /api/admin/production/jobs/{jobId}/spod/release` | admin | `200` with the job's admin view (as `GET /api/admin/production/jobs` answers it); `400 Validation failed` for a body the schema refuses or a `confirmation` that is not the job's reference; `404 {"message":"Production job not found"}`; `409` for a job not in `OUTCOME_UNKNOWN` and for a partner order id another job holds |
 
 All three are `POST`s behind `requireAdmin`, which also checks the CSRF pair
@@ -307,7 +307,7 @@ what "stuck" means for that table, and nobody tunes them per deployment.
 | Kind | Owner | Subject | Rule (against the scan's `now`) |
 | --- | --- | --- | --- |
 | `PAYMENT_UNRESOLVED` | order | payment | the order is `PENDING`, its current payment is under way (`OPEN`, `PENDING`, `AUTHORIZED`), and was created more than an hour ago |
-| `PAYMENT_PAID_ORDER_UNPAID` | order | payment | the current payment is `PAID` and the order is not (amount mismatch, or paid on a cancelled order) |
+| `PAYMENT_PAID_ORDER_UNPAID` | order | payment | the current payment is `PAID`, the order is not, and `refunded_amount_cents < amount_cents` (amount mismatch, or paid on a cancelled order until fully refunded) |
 | `PAYMENT_CHARGEBACK` | order | payment | Mollie reported a chargeback (`charged_back_amount_cents > 0`) |
 | `PRODUCTION_REQUEST_STALLED` | production | request | `processed_at IS NULL` and (older than 15 minutes or 3 attempts) |
 | `JOB_GENERATION_STALLED` | production | job | an SFTP job without its document, and (older than 15 minutes, 3 attempts, or `ITEM_SET_CHANGED`) |

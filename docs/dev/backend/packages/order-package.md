@@ -420,10 +420,13 @@ event (`ORDER_PAID` or `ORDER_CANCELLED`) carries `ADMIN`, the admin's user id,
 cause `MANUAL`, and the admin's reason in `note`, which is mandatory (1 to 1000
 characters after trimming). A payment still under way is cancelled at Mollie
 after the commit, so the customer pays neither twice nor for a cancelled order;
-Mollie's webhook then ends it like any other. Mollie cannot cancel every
-method: a refusal is logged, and a later `PAID` of a cancelled order is still
-the `PAYMENT_PAID_ORDER_UNPAID` finding. A late `PAID` after a manual `PAID` is
-not a finding (the order is paid), only the confirmation is a no-op.
+Mollie's webhook then ends it like any other. The answer carries
+`paymentCancelled` (`true` when Mollie cancelled it, `false` when Mollie
+refused or could not be reached, `null` when no payment was under way), so the
+order page warns the admin whenever an open payment could not be cancelled. A
+later `PAID` of a cancelled order is the `PAYMENT_PAID_ORDER_UNPAID` finding
+until refunded; a late `PAID` after a manual `PAID` is logged as a warning so a
+potential double payment is visible.
 
 This **reverses a recorded decision**: a paid order used to be never taken
 back. A customer who withdraws after paying (or an order that cannot be
@@ -636,7 +639,7 @@ with `orders`, in one read transaction, oldest payment first:
 | Kind | Rule | `since` |
 | --- | --- | --- |
 | `PAYMENT_UNRESOLVED` | the order is `PENDING`, its payment is under way (`OPEN`, `PENDING`, `AUTHORIZED`), and the payment was created more than an hour before `now`: usually a webhook that never arrived | the payment's `created_at` |
-| `PAYMENT_PAID_ORDER_UNPAID` | the payment is `PAID` and the order is not: the two `notConfirmed` outcomes of the webhook (an amount that differs, a payment on a `CANCELLED` order), which are otherwise only an `error` log line | the payment's `updated_at` |
+| `PAYMENT_PAID_ORDER_UNPAID` | the payment is `PAID`, the order is not, and `refunded_amount_cents < amount_cents`: a payment on a `CANCELLED` order (including a paid order cancelled by hand, until refunded in Mollie) or an amount mismatch | the payment's `updated_at` |
 | `PAYMENT_CHARGEBACK` | Mollie reported a non-zero `amountChargedBack` on the payment (`charged_back_amount_cents > 0`): requires immediate operator attention so production/shipping can be halted if possible | the payment's `updated_at` |
 
 The subject of both is the payment (`{ type: 'PAYMENT', id }`); neither has an
