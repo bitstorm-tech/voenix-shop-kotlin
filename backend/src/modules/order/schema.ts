@@ -97,7 +97,7 @@ export type OrderEventActorType = 'SYSTEM' | 'CUSTOMER' | 'ADMIN' | 'SUPPLIER' |
 /**
  * The `order_events` table (V34): the append-only history of one order, one row per transition
  * that overwrote a column or had an actor. `actor_id` is the user of an `ADMIN` or `SUPPLIER`
- * event; `details` holds bounded values only.
+ * event; `details` holds bounded values only, `note` the admin's free text of a manual change.
  */
 export interface OrderEventsTable {
   id: Generated<number>
@@ -108,6 +108,8 @@ export interface OrderEventsTable {
   actor_id: number | null
   cause: string | null
   details: JSONColumnType<Record<string, unknown> | null, string | null, string | null>
+  /** The admin's reason for a manual status change (V49); `null` on every other event. */
+  note: string | null
 }
 
 declare module '@/platform/db/database' {

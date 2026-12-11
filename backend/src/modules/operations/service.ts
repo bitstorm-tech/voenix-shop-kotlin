@@ -13,7 +13,7 @@ export type OperationsService = ReturnType<typeof createOperationsService>
 /**
  * The two admin reads about orders, each assembled from the owning modules' capabilities and this
  * module's own findings: the timeline of one order and the list of the newest orders; and the two
- * admin actions, each the owning module's: the payment recheck and the SPOD job release. No query
+ * admin actions, each the owning module's: the payment recheck, the manual status change, and the SPOD job release. No query
  * here touches another module's table.
  */
 export function createOperationsService({
@@ -24,7 +24,7 @@ export function createOperationsService({
   magicCoins = { pendingRequestCount: () => Promise.resolve(0) },
 }: {
   findings: Pick<FindingRepository, 'openOfOrder' | 'openCounts' | 'openCount'>
-  orders: Pick<Orders, 'adminOrder' | 'adminOrders' | 'recheckPayment'>
+  orders: Pick<Orders, 'adminOrder' | 'adminOrders' | 'recheckPayment' | 'changeStatus'>
   production: Pick<
     ProductionModule,
     'ofOrder' | 'releaseSpodJob' | 'shippingStatuses' | 'unshippedOrderCount'
@@ -88,6 +88,9 @@ export function createOperationsService({
 
     /** Asks Mollie about the order's payment now, recorded with the admin's user id. */
     recheckPayment: orders.recheckPayment,
+
+    /** Moves the order by hand, recorded with the admin's user id and reason. */
+    changeStatus: orders.changeStatus,
 
     /** Releases a quarantined SPOD job after the admin looked at the partner's backoffice. */
     releaseSpodJob: production.releaseSpodJob,

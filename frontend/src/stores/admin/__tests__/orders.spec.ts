@@ -362,5 +362,112 @@ describe('admin orders store', () => {
       expect(store.recheck).toBeNull()
       expect(store.recheckError?.message).toBe('The order has no payment')
     })
+
+    it('changes the status with the reason, keeps the answer, and reloads the timeline', async () => {
+      const fetchMock = vi.fn(async (input: string, init?: RequestInit) => {
+        void init
+        if (input === '/api/antiforgery/token') return jsonResponse({ requestToken: 'token' })
+        return input.endsWith('/status')
+          ? jsonResponse({ status: 'CANCELLED', paymentCancelled: false })
+          : jsonResponse({ order: { orderId: 42 } })
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const store = useAdminOrdersStore()
+
+      expect(await store.changeStatus(42, 'CANCELLED', 'Kunde hat storniert')).toBe(true)
+
+      const call = fetchMock.mock.calls.find(([path]) => path === '/api/admin/orders/42/status')
+      expect(call?.[1]).toMatchObject({ method: 'POST' })
+      expect(JSON.parse(String(call?.[1]?.body))).toEqual({
+        status: 'CANCELLED',
+        note: 'Kunde hat storniert',
+      })
+      expect(fetchMock).toHaveBeenLastCalledWith('/api/admin/orders/42/timeline')
+      expect(store.statusChange).toEqual({ status: 'CANCELLED', paymentCancelled: false })
+      expect(store.statusChangeError).toBeNull()
+      expect(store.isChangingStatus).toBe(false)
+    })
+
+    it('drops a status change answer that arrives after another order was opened', async () => {
+      let answerStatus: (response: Response) => void = () => {}
+      const fetchMock = vi.fn((input: string) => {
+        if (input === '/api/antiforgery/token') {
+          return Promise.resolve(jsonResponse({ requestToken: 'token' }))
+        }
+        if (input.endsWith('/status')) {
+          return new Promise<Response>((resolve) => {
+            answerStatus = resolve
+          })
+        }
+        return Promise.resolve(jsonResponse({ order: { orderId: 42 } }))
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const store = useAdminOrdersStore()
+
+      const change = store.changeStatus(41, 'CANCELLED', 'Kunde hat storniert')
+      await vi.waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith('/api/admin/orders/41/status', expect.anything()),
+      )
+      await store.fetchTimeline(42)
+      answerStatus(jsonResponse({ status: 'CANCELLED', paymentCancelled: false }))
+      expect(await change).toBe(false)
+
+      expect(store.statusChange).toBeNull()
+      expect(store.timeline?.order.orderId).toBe(42)
+      expect(fetchMock).not.toHaveBeenCalledWith('/api/admin/orders/41/timeline')
+      expect(store.isChangingStatus).toBe(false)
+    })
+
+    it('keeps a status change answer when the same order reloads meanwhile, such as from a payment recheck', async () => {
+      let answerStatus: (response: Response) => void = () => {}
+      let timelineCalls = 0
+      const fetchMock = vi.fn((input: string) => {
+        if (input === '/api/antiforgery/token') {
+          return Promise.resolve(jsonResponse({ requestToken: 'token' }))
+        }
+        if (input.endsWith('/status')) {
+          return new Promise<Response>((resolve) => {
+            answerStatus = resolve
+          })
+        }
+        if (input.endsWith('/payment/recheck')) {
+          return Promise.resolve(jsonResponse({ status: 'PENDING', paymentStatus: 'OPEN' }))
+        }
+        timelineCalls += 1
+        return Promise.resolve(
+          jsonResponse({ order: { orderId: 42, status: timelineCalls >= 3 ? 'PAID' : 'PENDING' } }),
+        )
+      })
+      vi.stubGlobal('fetch', fetchMock)
+      const store = useAdminOrdersStore()
+
+      await store.fetchTimeline(42)
+      const change = store.changeStatus(42, 'PAID', 'Per Überweisung bezahlt')
+      await vi.waitFor(() =>
+        expect(fetchMock).toHaveBeenCalledWith('/api/admin/orders/42/status', expect.anything()),
+      )
+      await store.recheckPayment(42)
+      answerStatus(jsonResponse({ status: 'PAID', paymentCancelled: false }))
+      expect(await change).toBe(true)
+
+      expect(store.statusChange).toEqual({ status: 'PAID', paymentCancelled: false })
+      expect(store.timeline?.order.status).toBe('PAID')
+      expect(store.isChangingStatus).toBe(false)
+    })
+
+    it('keeps a refused status change as its error', async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string) =>
+          input === '/api/antiforgery/token'
+            ? jsonResponse({ requestToken: 'token' })
+            : errorResponse(409, 'The order cannot move to this status'),
+        ),
+      )
+      const store = useAdminOrdersStore()
+
+      expect(await store.changeStatus(42, 'PAID', 'Bezahlt')).toBe(false)
+      expect(store.statusChangeError?.message).toBe('The order cannot move to this status')
+    })
   })
 })

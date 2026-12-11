@@ -51,8 +51,31 @@ export function createDeliveryStage({
       .executeTakeFirst()
     return result.numUpdatedRows > 0n
   }
+  /** Touches the delivery only while it is still open and its order has not been cancelled. */
+  const updateActive = async (
+    deliveryId: number,
+    values: UpdateObject<Tables, 'production_deliveries'>,
+  ) => {
+    const result = await db
+      .updateTable('production_deliveries')
+      .set(values)
+      .where('id', '=', deliveryId)
+      .where('delivered_at', 'is', null)
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('production_jobs as j')
+            .innerJoin('production_requests as r', 'r.id', 'j.request_id')
+            .select(sql`1`.as('one'))
+            .whereRef('j.id', '=', 'production_deliveries.production_job_id')
+            .where('r.cancelled_at', 'is', null),
+        ),
+      )
+      .executeTakeFirst()
+    return result.numUpdatedRows > 0n
+  }
   const recordFailure = (deliveryId: number, code: string) =>
-    updateOpen(db, deliveryId, { last_error_code: code })
+    updateActive(deliveryId, { last_error_code: code })
 
   /**
    * The destination with its sealed password, or `undefined` when the row or its detail row is gone.
@@ -169,12 +192,13 @@ export function createDeliveryStage({
         ])
         .where('v.delivered_at', 'is', null)
         .where('j.generated_at', 'is not', null)
+        .where('r.cancelled_at', 'is', null)
         .orderBy('v.id')
         .execute(),
     )
     for (const delivery of deliveries) {
       if (signal?.aborted === true) return
-      const started = await updateOpen(db, delivery.id, { attempt_count: sql`attempt_count + 1` })
+      const started = await updateActive(delivery.id, { attempt_count: sql`attempt_count + 1` })
       if (!started) continue
       const target = await destination(delivery.destinationId)
       if (target === undefined) {

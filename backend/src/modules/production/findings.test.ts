@@ -35,6 +35,7 @@ async function seedRequest(
   values: {
     createdAt?: Date
     processedAt?: Date | null
+    cancelledAt?: Date | null
     attemptCount?: number
     lastErrorCode?: string | null
   } = {},
@@ -46,6 +47,7 @@ async function seedRequest(
       order_id: orderId,
       created_at: values.createdAt ?? minutesAgo(DAY_MINUTES * 30),
       processed_at: values.processedAt === undefined ? minutesAgo(1) : values.processedAt,
+      cancelled_at: values.cancelledAt ?? null,
       attempt_count: values.attemptCount ?? 1,
       last_error_code: values.lastErrorCode ?? null,
     })
@@ -61,8 +63,9 @@ async function seedRequest(
 async function seedJob(
   values: Partial<Insertable<ProductionJobsTable>>,
   spod?: Partial<Insertable<ProductionSpodOrdersTable>>,
+  request?: { cancelledAt?: Date | null },
 ) {
-  const { requestId, orderId } = await seedRequest()
+  const { requestId, orderId } = await seedRequest(request)
   const { id } = await database.db
     .insertInto('production_jobs')
     .values({
@@ -400,6 +403,125 @@ describe('production.findings', () => {
     expect(await findingsAt(NOW)).toEqual([
       supplierFinding(withoutAny),
       supplierFinding(disabledOnly),
+    ])
+  })
+
+  test('a cancelled request skips shop-side stalls and overdue shipments, but keeps SPOD quarantine and NEEDS_ACTION', async () => {
+    const cancelled = { cancelledAt: minutesAgo(5) }
+    // Shop-side work on cancelled requests must not raise findings.
+    await seedRequest({
+      createdAt: minutesAgo(30),
+      processedAt: null,
+      attemptCount: 3,
+      cancelledAt: minutesAgo(5),
+    })
+    await seedJob({ created_at: minutesAgo(30), generation_attempt_count: 3 }, undefined, cancelled)
+    const deliveredLater = await seedJob(
+      {
+        created_at: minutesAgo(8 * DAY_MINUTES),
+        generated_at: minutesAgo(8 * DAY_MINUTES),
+        prepared_at: minutesAgo(8 * DAY_MINUTES),
+      },
+      undefined,
+      cancelled,
+    )
+    await seedDelivery(deliveredLater.jobId, 3)
+
+    // SPOD: submission stall, partner-side CANCELLED, and overdue shipment are skipped.
+    await seedJob(
+      { fulfillment_channel: 'SPOD', created_at: minutesAgo(120) },
+      { attempt_count: 3, last_error_code: 'ORDER_CREATE_REJECTED' },
+      cancelled,
+    )
+    await seedJob(
+      {
+        fulfillment_channel: 'SPOD',
+        created_at: minutesAgo(8 * DAY_MINUTES),
+        prepared_at: minutesAgo(8 * DAY_MINUTES),
+      },
+      {
+        create_state: 'CREATED',
+        external_reference: 'cancelled-remote-1',
+        remote_state: 'CANCELLED',
+        created_at: minutesAgo(8 * DAY_MINUTES),
+      },
+      cancelled,
+    )
+    await seedJob(
+      {
+        fulfillment_channel: 'SPOD',
+        created_at: minutesAgo(8 * DAY_MINUTES),
+        prepared_at: minutesAgo(8 * DAY_MINUTES),
+      },
+      {
+        create_state: 'CREATED',
+        external_reference: 'cancelled-remote-2',
+        remote_state: 'CONFIRMED',
+        confirmed_at: minutesAgo(8 * DAY_MINUTES),
+        created_at: minutesAgo(8 * DAY_MINUTES),
+      },
+      cancelled,
+    )
+    await seedJob(
+      {
+        fulfillment_channel: 'SPOD',
+        created_at: minutesAgo(120),
+        prepared_at: minutesAgo(100),
+        shipped_at: minutesAgo(10),
+        shipped_by_channel: 'SPOD',
+      },
+      {
+        create_state: 'CREATED',
+        external_reference: 'cancelled-remote-3',
+        remote_state: 'NEEDS_ACTION',
+        created_at: minutesAgo(110),
+      },
+      cancelled,
+    )
+
+    // SPOD quarantine and unshipped NEEDS_ACTION stay open so an active partner order is not hidden.
+    const quarantined = await seedJob(
+      { fulfillment_channel: 'SPOD', created_at: minutesAgo(600) },
+      {
+        create_state: 'OUTCOME_UNKNOWN',
+        create_ambiguous_count: 2,
+        attempt_count: 2,
+        last_error_code: 'CREATE_TIMEOUT',
+      },
+      cancelled,
+    )
+    const needsAction = await seedJob(
+      {
+        fulfillment_channel: 'SPOD',
+        created_at: minutesAgo(8 * DAY_MINUTES),
+        prepared_at: minutesAgo(8 * DAY_MINUTES),
+      },
+      {
+        create_state: 'CREATED',
+        external_reference: 'cancelled-remote-4',
+        remote_state: 'NEEDS_ACTION',
+        created_at: minutesAgo(50),
+      },
+      cancelled,
+    )
+
+    expect(await findingsAt(NOW)).toEqual([
+      {
+        kind: 'SPOD_QUARANTINED',
+        subject: { type: 'JOB', id: quarantined.jobId },
+        orderId: quarantined.orderId,
+        since: minutesAgo(600),
+        attemptCount: 2,
+        lastErrorCode: 'CREATE_TIMEOUT',
+      },
+      {
+        kind: 'SPOD_REMOTE_ATTENTION',
+        subject: { type: 'JOB', id: needsAction.jobId },
+        orderId: needsAction.orderId,
+        since: minutesAgo(50),
+        attemptCount: null,
+        lastErrorCode: null,
+      },
     ])
   })
 })

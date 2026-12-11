@@ -100,10 +100,22 @@ type OrderRecord = Omit<OrderView, 'paymentStatus' | 'shippingStatus' | 'shipmen
 /** What made the shop ask Mollie about a payment: its webhook, a detail read, the scan, or an admin. */
 export type PaymentCause = 'WEBHOOK' | 'REFRESH' | 'RECONCILIATION' | 'ADMIN_RECHECK'
 
-/** Who paid an order: the shop on a payment Mollie reported, or the customer's free checkout. */
+/** An admin's status change by hand, with the reason the admin had to give. */
+export interface ManualChange {
+  actorType: 'ADMIN'
+  actorId: number
+  cause: 'MANUAL'
+  note: string
+}
+
+/** Who paid an order: the shop on a payment Mollie reported, the customer's free checkout, or an admin. */
 export type PaidBy =
   | { actorType: 'SYSTEM'; cause: PaymentCause }
   | { actorType: 'CUSTOMER'; cause: 'FREE_ORDER' }
+  | ManualChange
+
+/** Who cancelled an order: the payment start Mollie refused, or an admin. */
+export type CancelledBy = { actorType: 'SYSTEM'; cause: 'PAYMENT_START_REFUSED' } | ManualChange
 
 /**
  * One entry of an order's history (`order_events`), the kinds of the history table in the Order
@@ -137,7 +149,7 @@ export type OrderEvent =
       details: { paymentId: number; amountCents: number; totalChargedBackCents: number }
     }
   | ({ kind: 'ORDER_PAID' } & PaidBy)
-  | { kind: 'ORDER_CANCELLED'; actorType: 'SYSTEM'; cause: 'PAYMENT_START_REFUSED' }
+  | ({ kind: 'ORDER_CANCELLED' } & CancelledBy)
 
 /** The references a reorder builds a new cart line from; no price, no quantity. */
 export interface OrderItemReference {
@@ -432,6 +444,7 @@ export function createOrderRepository(db: Kysely<Tables>) {
             'actor_id as actorId',
             'cause',
             'details',
+            'note',
           ])
           .where('order_id', '=', orderId)
           .orderBy('id')
@@ -718,6 +731,7 @@ export async function recordEvent(
       actor_id: 'actorId' in event ? event.actorId : null,
       cause: 'cause' in event ? event.cause : null,
       details: 'details' in event ? JSON.stringify(event.details) : null,
+      note: 'note' in event ? event.note : null,
     })
     .execute()
 }
